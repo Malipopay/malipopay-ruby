@@ -9,10 +9,13 @@ module Malipopay
     # @param api_key [String] Your Malipopay API token
     # @param environment [Symbol] :production or :uat (default: :production)
     # @param base_url [String, nil] Override the base URL
-    # @param timeout [Integer] Request timeout in seconds (default: 30)
-    # @param retries [Integer] Number of retries on failure (default: 2)
+    # @param timeout [Integer, nil] How long to wait for an answer, in seconds,
+    #   for every call (default: 30 for a read, 65 for everything sent once)
+    # @param retries [Integer, nil] How often a read is repeated (default: 2).
+    #   For reads only: a payment, and every other call that creates, sends or
+    #   changes something, is sent once whatever you set.
     # @param webhook_secret [String, nil] Secret for verifying webhooks
-    def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: 2, webhook_secret: nil)
+    def initialize(api_key:, environment: :production, base_url: nil, timeout: nil, retries: nil, webhook_secret: nil)
       raise ArgumentError, "api_key is required" if api_key.nil? || api_key.empty?
 
       @http_client = HttpClient.new(

@@ -7,7 +7,7 @@ module Malipopay
         @http = http_client
       end
 
-      # Initiate a payment (collection or disbursement)
+      # Initiate a payment. To collect from a phone, use collect
       # @param params [Hash] Payment parameters
       # @return [Hash] Payment response
       def initiate(params)
@@ -15,13 +15,14 @@ module Malipopay
       end
 
       # Initiate a mobile money collection
-      # @param params [Hash] Collection parameters (amount, phone, provider, reference, etc.)
+      # @param params [Hash] Collection parameters (amount, phoneNumber, description, reference)
       # @return [Hash] Collection response
       def collect(params)
         @http.post("/api/v1/payment/collection", body: params)
       end
 
       # Initiate a disbursement (send money)
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] Disbursement parameters
       # @return [Hash] Disbursement response
       def disburse(params)
@@ -53,17 +54,18 @@ module Malipopay
       # @param params [Hash] Query parameters (page, limit, etc.)
       # @return [Hash] Paginated list of payments
       def list(params = {})
-        @http.get("/api/v1/payment", params: params)
+        @http.get("/api/v1/payment", params: Filters.paged(Filters.dated(params)))
       end
 
       # Search payments
       # @param params [Hash] Search parameters
       # @return [Hash] Search results
       def search(params = {})
-        @http.get("/api/v1/payment/search", params: params)
+        @http.get("/api/v1/payment/search", params: Filters.paged(Filters.dated(params)))
       end
 
       # Approve a pending payment
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] Approval parameters (reference, etc.)
       # @return [Hash] Approval response
       def approve(params)
@@ -78,7 +80,7 @@ module Malipopay
       end
 
       # Create a payment link
-      # @param params [Hash] Payment link parameters
+      # @param params [Hash] amount and phoneNumber are needed; description and reference too, if you like
       # @return [Hash] Payment link response
       def create_link(params)
         @http.post("/api/v1/payment/link", body: params)

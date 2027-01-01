@@ -47,14 +47,12 @@ client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 
 result = client.payments.collect(
   amount: 50_000,
-  currency: 'TZS',
-  phone: '255712345678',
-  provider: 'M-Pesa',
+  phoneNumber: '255712345678',
   reference: 'ORDER-2024-001',
   description: 'Payment for office supplies'
 )
 
-puts "Collection initiated: #{result['reference']}" if result['success']
+puts "Collection initiated: #{result['data']['reference']}" if result['success']
 ```
 
 When this runs, the customer at `255712345678` receives a USSD push prompt on their phone asking them to confirm the TZS 50,000 payment with their M-Pesa PIN.
@@ -92,18 +90,19 @@ client = Malipopay::Client.new(
 
 When `base_url` is set, it takes precedence over the `environment` setting.
 
-## Configuring Timeouts and Retries
+## Configuring the Timeout
 
-The SDK automatically retries transient failures. You can adjust timeout and retry behavior:
+Some collections take longer than the default 30 seconds, so give payments more time:
 
 ```ruby
 client = Malipopay::Client.new(
   api_key: ENV['MALIPOPAY_API_KEY'],
   environment: :production,
-  timeout: 60,    # seconds (default: 30)
-  retries: 3      # automatic retries (default: 2)
+  timeout: 90     # seconds (default: 30)
 )
 ```
+
+A payment is always sent once: see [Configuration](./configuration.md#retries).
 
 ## Complete Minimal Example
 
@@ -125,9 +124,7 @@ begin
   # Step 1: Initiate collection
   collection = client.payments.collect(
     amount: 15_000,
-    currency: 'TZS',
-    phone: '255754321098',
-    provider: 'Airtel Money',
+    phoneNumber: '255754321098',
     reference: reference,
     description: 'Monthly subscription'
   )

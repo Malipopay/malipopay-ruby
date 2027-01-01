@@ -40,8 +40,8 @@ client = Malipopay::Client.new(
 | `api_key`        | *required*    | Your Malipopay API token             |
 | `environment`    | `:production` | `:production` or `:uat`              |
 | `base_url`       | `nil`         | Override the base URL                |
-| `timeout`        | `30`          | Request timeout in seconds           |
-| `retries`        | `2`           | Number of retries on 429/5xx         |
+| `timeout`        | 30 for reads, 65 for payments | How long to wait for an answer, in seconds |
+| `retries`        | `2`           | How often a read is repeated (default 2). A payment is always sent once |
 | `webhook_secret` | `nil`         | Secret for verifying webhook events  |
 
 ## Resources
@@ -49,176 +49,136 @@ client = Malipopay::Client.new(
 ### Payments
 
 ```ruby
-# Collect mobile money
-result = client.payments.collect(
+# Collect from a phone
+payment = client.payments.collect(
+  description: 'Order #1234',
   amount: 10_000,
-  phone: "255712345678",
-  provider: "Vodacom",
-  reference: "ORDER-001",
-  currency: "TZS"
+  phoneNumber: '255712345678',
+  reference: 'ORDER-1234'  # your own, so you can find the payment again
 )
 
-# Disburse (send money)
-client.payments.disburse(
-  amount: 5_000,
-  phone: "255712345678",
-  provider: "M-Pesa",
-  reference: "PAY-001"
-)
+# What is the payment's status?
+status = client.payments.verify('ML00001')
 
-# Verify payment
-status = client.payments.verify("PAY-REF-123")
+# Find it by your own reference
+found = client.payments.search(customerReference: 'ORDER-1234')
 
-# List payments
-payments = client.payments.list(page: 1, limit: 20)
-
-# Search payments
-results = client.payments.search(status: "completed", dateFrom: "2026-01-01")
-
-# Approve a pending payment
-client.payments.approve(reference: "PAY-REF-123")
-
-# Retry a failed collection
-client.payments.retry_collection("PAY-REF-123")
-
-# Create a payment link
-link = client.payments.create_link(amount: 50_000, description: "Product purchase")
-
-# Instant payment
-client.payments.pay_now(amount: 10_000, phone: "255712345678")
+# A page where the customer pays
+link = client.payments.create_link(amount: 25_000, phoneNumber: '255712345678')
 ```
+
+Amounts are whole shillings. Every field is in the [payments guide](docs/payments.md).
 
 ### Customers
 
 ```ruby
-# Create a customer
-customer = client.customers.create(
-  name: "John Doe",
-  phone: "255712345678",
-  email: "john@example.com"
-)
+# The name the network has for a number
+customer = client.customers.verify_customer(phoneNumber: '255712345678')
 
-# List customers
-customers = client.customers.list(page: 1, limit: 20)
-
-# Get by ID
-customer = client.customers.get("customer_id")
-
-# Search
-results = client.customers.search(query: "John")
-
-# Get by phone
-customer = client.customers.get_by_phone("255712345678")
-
-# Verify customer
-client.customers.verify_customer(phone: "255712345678")
+# A customer you have
+known = client.customers.get_by_phone('255712345678')
 ```
+
+A customer is saved by itself when you collect from a number or make an invoice for one.
 
 ### Invoices
 
 ```ruby
-# Create an invoice
 invoice = client.invoices.create(
-  customerId: "cust_123",
+  type: 'INVOICE',
+  customer: {
+    firstname: 'John',
+    lastname: 'Doe',
+    phoneNumber: '255712345678'
+  },
   items: [
-    { description: "Service", quantity: 1, unitPrice: 100_000 }
+    { name: 'Web development', description: 'Web development', quantity: 1, unit_price: 500_000, tax_code: 1 }
   ],
-  currency: "TZS",
-  dueDate: "2026-12-31"
+  due_date: '2027-05-01'
 )
 
-# List invoices
-invoices = client.invoices.list(page: 1, limit: 20)
-
-# Get by ID
-invoice = client.invoices.get("invoice_id")
-
-# Approve a draft invoice
-client.invoices.approve_draft(invoiceId: "invoice_id")
-
-# Record a payment
+# Cash, or a transfer that did not come through Malipopay
 client.invoices.record_payment(
-  invoiceId: "invoice_id",
+  invoice_no: 'INV-0042',
+  amount: 500_000,
+  channel: 'CASH'
+)
+```
+
+Every field is in the [invoice guide](docs/invoices.md).
+
+### Products and tariffs
+
+```ruby
+products = client.products.list()
+product = client.products.get('64a1b2c3d4e5f6a7b8c9d0e1')
+
+# What a payment of this size costs
+tariffs = client.transactions.tariffs(
   amount: 50_000,
-  reference: "RCPT-001"
+  provider: 'Vodacom',
+  category: 'C2B',
+  network: 'on'
 )
-```
-
-### Products
-
-```ruby
-# Create a product
-product = client.products.create(
-  name: "Premium Plan",
-  price: 99_000,
-  description: "Monthly subscription"
-)
-
-# List / Get / Update
-products = client.products.list
-product = client.products.get("product_id")
-client.products.update("product_id", price: 89_000)
-```
-
-### Transactions
-
-```ruby
-# List transactions
-transactions = client.transactions.list(page: 1, limit: 50)
-
-# Get by ID
-txn = client.transactions.get("txn_id")
-
-# Search
-results = client.transactions.search(dateFrom: "2026-01-01", dateTo: "2026-03-31")
-
-# Paginate through all transactions
-client.transactions.paginate(limit: 100).each do |page|
-  page["data"].each { |txn| process(txn) }
-end
 ```
 
 ### Account
 
 ```ruby
-# Get account transactions
-txns = client.account.transactions(dateFrom: "2026-01-01")
-
-# Reconciliation
-recon = client.account.reconciliation(dateFrom: "2026-01-01", dateTo: "2026-03-31")
-
-# Financial reports
+client.account.reconciliation
 client.account.financial_position
 client.account.income_statement
 client.account.general_ledger
 client.account.trial_balance
 ```
 
+These calls take no filters: they return the whole report.
+
+### Calls that need a dashboard sign-in
+
+These calls are in the SDK, but the server answers an API key with an error. They need a dashboard sign-in and are not open to API keys yet. Use the [dashboard](https://app.malipopay.co.tz) for now.
+
+| Call | What it does |
+| --- | --- |
+| `payments.disburse` | Send money out |
+| `payments.approve` | Approve a payout |
+| `customers.create` | Add a customer |
+| `customers.list` | List your customers |
+| `customers.search` | Search your customers |
+| `invoices.update` | Change an invoice |
+| `invoices.approve_draft` | Turn a draft into an invoice |
+| `products.create` | Add a product |
+| `products.update` | Change a product |
+| `transactions.list` | List transactions |
+| `transactions.get` | One transaction |
+| `transactions.search` | Search transactions |
+| `transactions.paginate` | Transactions of a period |
+| `account.transactions` | Account transactions |
+| `account.search_transactions` | Search account transactions |
+
 ### SMS
 
 ```ruby
 # Send a single SMS
 client.sms.send_sms(
-  to: "255712345678",
-  message: "Your payment of TZS 10,000 has been received.",
-  senderId: "Malipopay"
+  sender: "Malipopay",
+  phoneNumber: "255712345678",
+  message: "Your payment of TZS 10,000 has been received."
 )
 
-# Send bulk SMS
+# Send one message to many people
 client.sms.send_bulk(
-  messages: [
-    { to: "255712345678", message: "Hello John!" },
-    { to: "255798765432", message: "Hello Jane!" }
-  ],
-  senderId: "Malipopay"
+  sender: "Malipopay",
+  phoneNumber: ["255712345678", "255798765432"],
+  message: "Our office is closed on Monday."
 )
 
-# Schedule SMS
+# Schedule an SMS
 client.sms.schedule(
-  to: "255712345678",
+  sender: "Malipopay",
+  phoneNumber: ["255712345678"],
   message: "Reminder: Your invoice is due tomorrow.",
-  senderId: "Malipopay",
-  scheduledAt: "2026-04-15T09:00:00Z"
+  date: "2026-04-15T09:00:00Z"
 )
 ```
 
@@ -243,15 +203,20 @@ client = Malipopay::Client.new(
 # In your webhook endpoint (e.g., Sinatra, Rails controller)
 payload = request.body.read
 signature = request.headers["X-Malipopay-Signature"]
-timestamp = request.headers["X-Malipopay-Timestamp"]
 
-event = client.webhooks.construct_event(payload, signature, timestamp: timestamp)
+event = client.webhooks.construct_event(payload, signature)
 
 case event["event"]
-when "payment.completed"
-  # Handle successful payment
+when "payment.confirmed"
+  # Also comes for a part payment. order_total is yours: what the order costs in your own records.
+  total = order_total(event["customerReference"])
+  if %w[SUCCESSFUL PAID].include?(event["status"]) && total && event["amount"] >= total
+    puts "Paid in full: #{event["reference"]}, #{event["amount"]}"
+  else
+    puts "Not paid in full: #{event["reference"]}, #{event["amount"]}, #{event["status"]}"
+  end
 when "payment.failed"
-  # Handle failed payment
+  puts "Not paid: #{event["reference"]}. #{event["message"]}"
 end
 ```
 
@@ -259,7 +224,7 @@ end
 
 ```ruby
 begin
-  client.payments.collect(amount: 10_000, phone: "255712345678")
+  client.payments.collect(amount: 10_000, phoneNumber: "255712345678")
 rescue Malipopay::AuthenticationError => e
   # Invalid API key (401)
 rescue Malipopay::PermissionError => e
@@ -270,11 +235,11 @@ rescue Malipopay::ValidationError => e
   # Invalid parameters (400/422)
   puts e.errors
 rescue Malipopay::RateLimitError => e
-  # Rate limited (429) - retry after e.retry_after seconds
+  # Rate limited (429) - wait e.retry_after seconds
 rescue Malipopay::ApiError => e
-  # Server error (5xx)
+  # Server error (5xx). A payment may exist: check its status by reference first
 rescue Malipopay::ConnectionError => e
-  # Network error
+  # No answer. A payment may exist: check its status by reference first
 end
 ```
 

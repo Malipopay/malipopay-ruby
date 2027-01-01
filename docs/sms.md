@@ -5,10 +5,10 @@ The `sms` resource lets you send transactional and promotional SMS messages to T
 ## Sending a Single SMS
 
 ```ruby
-sms = client.sms.send_message(
-  to: '255712345678',
+sms = client.sms.send_sms(
+  phoneNumber: '255712345678',
   message: 'Your payment of TZS 50,000 has been confirmed. Reference: ORD-2024-100. Thank you for shopping with us!',
-  sender_id: 'MALIPOPAY'
+  sender: 'MALIPOPAY'
 )
 
 if sms['success']
@@ -22,10 +22,10 @@ end
 
 ```ruby
 begin
-  sms = client.sms.send_message(
-    to: '255754321098',
+  sms = client.sms.send_sms(
+    phoneNumber: '255754321098',
     message: 'Dear Amina, your invoice INV-2024-042 of TZS 3,746,500 is due on 15 March 2024. Pay via M-Pesa to avoid late fees.',
-    sender_id: 'ACME'
+    sender: 'ACME'
   )
 
   puts "Message delivered: #{sms['data']}"
@@ -38,87 +38,38 @@ end
 
 ## Bulk SMS
 
-Send the same message or different messages to multiple recipients at once.
-
-### Same Message to Multiple Recipients
+Send one message to many people:
 
 ```ruby
 bulk = client.sms.send_bulk(
-  recipients: [
-    '255712345678',
-    '255754321098',
-    '255622345678',
-    '255652345678',
-    '255742345678'
-  ],
-  message: 'Reminder: Our office will be closed on Monday 1st January for the New Year holiday. Happy New Year from ACME Ltd!',
-  sender_id: 'ACME'
+  sender: 'ACME',
+  phoneNumber: ['255712345678', '255754321098', '255622345678'],
+  message: 'Reminder: Our office will be closed on Monday 1st January for the New Year holiday. Happy New Year from ACME Ltd!'
 )
 
-if bulk['success']
-  puts "Bulk SMS sent to #{bulk['data']} recipients"
-end
+puts 'Bulk SMS accepted' if bulk['success']
 ```
 
-### Individual Messages per Recipient
-
-```ruby
-personalized = client.sms.send_bulk(
-  messages: [
-    {
-      to: '255712345678',
-      message: 'Hi Juma, your account balance is TZS 125,000. Login at app.malipopay.co.tz to view details.'
-    },
-    {
-      to: '255754321098',
-      message: 'Hi Amina, your account balance is TZS 340,500. Login at app.malipopay.co.tz to view details.'
-    },
-    {
-      to: '255622345678',
-      message: 'Hi Baraka, your account balance is TZS 78,200. Login at app.malipopay.co.tz to view details.'
-    }
-  ],
-  sender_id: 'ACME'
-)
-```
+The message can have up to 255 characters. To send each person their own text, call `send_sms` once for each of them.
 
 ## Scheduling SMS
 
-Schedule messages for future delivery by providing a `scheduled_at` timestamp in ISO 8601 format. All times are in East Africa Time (EAT, UTC+3):
+Schedule a message with `schedule`. Give the time in `date`, in ISO 8601 format:
 
 ```ruby
-# Schedule a payment reminder for 9:00 AM tomorrow
-scheduled = client.sms.send_message(
-  to: '255712345678',
+scheduled = client.sms.schedule(
+  sender: 'ACME',
+  phoneNumber: ['255712345678'],
   message: 'Reminder: Your subscription of TZS 15,000 is due tomorrow. Pay now via M-Pesa to avoid interruption.',
-  sender_id: 'ACME',
-  scheduled_at: '2024-03-15T09:00:00+03:00'
+  date: '2027-03-15T09:00:00+03:00'
 )
 
-if scheduled['success']
-  puts "SMS scheduled: #{scheduled['data']}"
-end
-```
-
-### Schedule Bulk SMS
-
-```ruby
-# Schedule a promotional message for Friday at 2:00 PM
-scheduled_bulk = client.sms.send_bulk(
-  recipients: [
-    '255712345678',
-    '255754321098',
-    '255652345678'
-  ],
-  message: 'Weekend offer! Get 20% off all services this Saturday and Sunday. Visit our shop on Samora Avenue or pay via M-Pesa. Code: WEEKEND20',
-  sender_id: 'ACME',
-  scheduled_at: '2024-03-15T14:00:00+03:00'
-)
+puts 'SMS scheduled' if scheduled['success']
 ```
 
 ## Sender IDs
 
-The `sender_id` field controls what appears as the sender on the recipient's phone. This is the name or short code displayed instead of a phone number.
+The `sender` field controls what appears as the sender on the recipient's phone. This is the name or short code displayed instead of a phone number.
 
 | Sender ID | Description |
 |-----------|-------------|
@@ -159,15 +110,15 @@ post '/webhooks/malipopay' do
 
   event = verifier.construct_event(payload, signature)
 
-  if event['event_type'] == 'payment.completed'
-    client.sms.send_message(
-      to: event['phone'],
-      message: "Payment confirmed! TZS #{event['amount']} received for #{event['reference']}. " \
-               "Transaction ID: #{event['transaction_id']}. Thank you!",
-      sender_id: 'ACME'
+  phone = event.dig('customer', 'phoneNumber')
+  # paid_in_full? is in the Webhooks guide: this event also comes for a part payment.
+  if event['event'] == 'payment.confirmed' && phone && paid_in_full?(event)
+    client.sms.send_sms(
+      sender: 'ACME',
+      phoneNumber: phone,
+      message: "Payment confirmed! TZS #{event['amount']} received for #{event['customerReference']}. " \
+               "Reference: #{event['reference']}. Thank you!"
     )
-
-    puts "Confirmation SMS sent to #{event['phone']}"
   end
 
   status 200
@@ -179,4 +130,4 @@ end
 - [Payments](./payments.md) -- collect payments that trigger SMS notifications
 - [Webhooks](./webhooks.md) -- automate SMS sending from webhook events
 - [Error Handling](./error-handling.md) -- handle SMS delivery failures
-- [Configuration](./configuration.md) -- configure timeouts and retries
+- [Configuration](./configuration.md) -- set the timeout, and what is repeated

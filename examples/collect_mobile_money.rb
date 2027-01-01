@@ -17,20 +17,18 @@ client = Malipopay::Client.new(
 begin
   result = client.payments.collect(
     amount: 10_000,
-    phone: "255712345678",
-    provider: "Vodacom",
+    phoneNumber: "255712345678",
     reference: "ORDER-#{Time.now.to_i}",
-    description: "Payment for Order #1234",
-    currency: "TZS"
+    description: "Payment for Order #1234"
   )
 
   puts "Collection initiated!"
-  puts "Reference: #{result['reference']}"
-  puts "Status: #{result['status']}"
+  puts "Reference: #{result['data']['reference']}"
+  puts "Status: #{result['data']['status']}"
 
   # Verify the payment status
-  verification = client.payments.verify(result["reference"])
-  puts "Verification status: #{verification['status']}"
+  verification = client.payments.verify(result["data"]["reference"])
+  puts "Verification status: #{verification['data']['status']}"
 rescue Malipopay::ValidationError => e
   puts "Validation failed: #{e.message}"
   puts "Errors: #{e.errors}" if e.errors

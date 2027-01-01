@@ -11,8 +11,7 @@ client = Malipopay::Client.new(
   api_key: 'your_api_key',
   environment: :production,   # or :uat
   base_url: nil,              # overrides environment if set
-  timeout: 30,                # request timeout in seconds
-  retries: 2,                 # automatic retries on transient errors
+  timeout: nil,               # seconds; nil: 30 for a read, 65 for a payment
   webhook_secret: nil         # for webhook signature verification
 )
 ```
@@ -24,8 +23,8 @@ client = Malipopay::Client.new(
 | `api_key` | `String` | *required* | Your Malipopay API key |
 | `environment` | `Symbol` | `:production` | `:production` or `:uat` |
 | `base_url` | `String` | `nil` | Custom base URL; overrides `environment` when set |
-| `timeout` | `Integer` | `30` | HTTP request timeout in seconds |
-| `retries` | `Integer` | `2` | Number of automatic retries for transient errors |
+| `timeout` | `Integer` | 30 for reads, 65 for the rest | How long to wait for an answer, in seconds |
+| `retries` | `Integer` | `2` | How often a read is repeated. Payments are always sent once. See [Retries](#retries) |
 | `webhook_secret` | `String` | `nil` | HMAC-SHA256 secret for webhook signature verification |
 
 ### Environment URLs
@@ -47,20 +46,12 @@ client = Malipopay::Client.new(api_key: key, environment: :uat)
 client = Malipopay::Client.new(api_key: key, environment: 'uat')
 ```
 
-The same applies to provider names in payment methods -- you can use either:
-
-```ruby
-# Both work
-client.payments.collect(provider: 'M-Pesa', ...)
-client.payments.collect(provider: :'M-Pesa', ...)
-```
-
 ## Basic Configuration
 
 ### Minimal Setup
 
 ```ruby
-# Production with defaults (30s timeout, 2 retries)
+# Production with defaults (payments wait 65 s and are sent once)
 client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 ```
 
@@ -73,14 +64,13 @@ client = Malipopay::Client.new(
 )
 ```
 
-### Custom Timeout and Retries
+### Custom Timeout
 
 ```ruby
 client = Malipopay::Client.new(
   api_key: ENV['MALIPOPAY_API_KEY'],
   environment: :production,
-  timeout: 60,    # longer timeout for slow networks
-  retries: 5      # more retries for critical operations
+  timeout: 90     # for every call, reads too
 )
 ```
 
@@ -135,8 +125,7 @@ MALIPOPAY_CLIENT = Malipopay::Client.new(
   api_key: Rails.application.credentials.dig(:malipopay, :api_key) ||
            ENV.fetch('MALIPOPAY_API_KEY'),
   environment: Rails.env.production? ? :production : :uat,
-  timeout: 30,
-  retries: 2,
+  timeout: 90,
   webhook_secret: Rails.application.credentials.dig(:malipopay, :webhook_secret) ||
                   ENV['MALIPOPAY_WEBHOOK_SECRET']
 )
@@ -149,15 +138,13 @@ class PaymentsController < ApplicationController
   def create
     result = MALIPOPAY_CLIENT.payments.collect(
       amount: params[:amount].to_i,
-      currency: 'TZS',
-      phone: params[:phone],
-      provider: params[:provider],
+      phoneNumber: params[:phone],
       reference: "ORD-#{SecureRandom.hex(6).upcase}",
       description: params[:description]
     )
 
     if result['success']
-      render json: { status: 'initiated', reference: result['reference'] }
+      render json: { status: 'initiated', reference: result['data']['reference'] }
     else
       render json: { error: result['message'] }, status: :unprocessable_entity
     end
@@ -233,9 +220,7 @@ end
 post '/payments' do
   result = settings.malipopay.payments.collect(
     amount: params[:amount].to_i,
-    currency: 'TZS',
-    phone: params[:phone],
-    provider: 'M-Pesa',
+    phoneNumber: params[:phone],
     reference: "ORD-#{SecureRandom.hex(6).upcase}",
     description: 'Payment'
   )
@@ -248,29 +233,36 @@ end
 
 ### Timeout
 
-The `timeout` option controls how long the SDK waits for an API response before raising `Malipopay::ConnectionError`:
+How long to wait for an answer, in seconds. After that, the SDK raises `Malipopay::ConnectionError`. Leave it out, and the SDK waits:
+
+- **30 seconds for a read**, such as `list`, `get`, `search` and `verify`.
+- **65 seconds for everything that is sent once**: a payment, a payout, a link, an invoice, an SMS. Our server itself gives up after 60 seconds and says so with a `504`. At 65 you still get that answer.
+
+A value you set applies to every call. Do not go under 65 on the client you use for payments:
 
 ```ruby
-# Short timeout for fast-fail scenarios
-client = Malipopay::Client.new(api_key: key, timeout: 10)
-
-# Longer timeout for slow networks or large batch operations
-client = Malipopay::Client.new(api_key: key, timeout: 120)
+client = Malipopay::Client.new(api_key: key, timeout: 90)
 ```
+
+**A timeout or a `504` on a payment means "not known".** It does not cancel the payment, and the customer may still get the prompt and pay. Read the payment by its reference, and never send it again: see [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
 
 ### Retries
 
-The `retries` option controls how many times the SDK retries on transient errors (5xx and connection failures):
+How often a read is repeated by itself. The default is 2, and `0` repeats nothing. Reads are `list`, `get`, `search` and `verify`.
+
+**This never applies to payments.** A payment, a payout, a link, `retry_collection`, an invoice, an SMS and every other call that creates, sends or changes something is sent once, whatever you set.
+
+A repeat happens after a 429, a 5xx (500, 502, 503, 504) or a timeout, with a growing wait in between.
+
+Do not repeat payment calls in your own code either. When an answer is lost, the payment may already exist. Each repeat can make another payment and put another prompt on your customer's phone. Your `reference` does not prevent this. What to do instead is in [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
+
+To repeat reads more often:
 
 ```ruby
-# No automatic retries (handle retries yourself)
-client = Malipopay::Client.new(api_key: key, retries: 0)
-
-# Aggressive retries for critical operations
-client = Malipopay::Client.new(api_key: key, retries: 5)
+client = Malipopay::Client.new(api_key: key, retries: 4)
 ```
 
-The SDK uses exponential backoff between retries (1s, 2s, 4s, ...).
+Before version 1.2.0 the first repeat failed with an `ArgumentError`, so the real error never reached you. On an older version, set `retries: 0`.
 
 ## Security Best Practices
 
@@ -295,6 +287,6 @@ The SDK uses exponential backoff between retries (1s, 2s, 4s, ...).
 ## Next Steps
 
 - [Getting Started](./getting-started.md) -- quick start guide
-- [Error Handling](./error-handling.md) -- handle errors and configure retries
+- [Error Handling](./error-handling.md) -- handle errors, and check a payment that got no answer
 - [Webhooks](./webhooks.md) -- webhook configuration
 - [Payments](./payments.md) -- payment operations

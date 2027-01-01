@@ -41,7 +41,7 @@ client = Malipopay::Client.new(
 | `environment`    | `:production` | `:production` or `:uat`              |
 | `base_url`       | `nil`         | Override the base URL                |
 | `timeout`        | `30`          | Request timeout in seconds           |
-| `retries`        | `2`           | Number of retries on 429/5xx         |
+| `retries`        | not set       | Leave out: payments are sent once, reads are repeated twice. Set: applies to payments too |
 | `webhook_secret` | `nil`         | Secret for verifying webhook events  |
 
 ## Resources
@@ -78,7 +78,7 @@ results = client.payments.search(status: "completed", dateFrom: "2026-01-01")
 # Approve a pending payment
 client.payments.approve(reference: "PAY-REF-123")
 
-# Retry a failed collection
+# Send the prompt again for a collection that has failed (check its status first)
 client.payments.retry_collection("PAY-REF-123")
 
 # Create a payment link
@@ -270,11 +270,11 @@ rescue Malipopay::ValidationError => e
   # Invalid parameters (400/422)
   puts e.errors
 rescue Malipopay::RateLimitError => e
-  # Rate limited (429) - retry after e.retry_after seconds
+  # Rate limited (429) - wait e.retry_after seconds
 rescue Malipopay::ApiError => e
-  # Server error (5xx)
+  # Server error (5xx). A payment may exist: check its status by reference first
 rescue Malipopay::ConnectionError => e
-  # Network error
+  # No answer. A payment may exist: check its status by reference first
 end
 ```
 

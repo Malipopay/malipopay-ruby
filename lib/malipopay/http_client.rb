@@ -13,7 +13,11 @@ module Malipopay
 
     RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504].freeze
 
-    def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: 2)
+    DEFAULT_READ_RETRIES = 2
+
+    # @param retries [Integer, nil] what the merchant asked for. nil: reads
+    #   repeat, everything else is sent once.
+    def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: nil)
       @api_key = api_key
       @base_url = base_url || BASE_URLS.fetch(environment.to_sym) do
         raise ArgumentError, "Invalid environment: #{environment}. Use :production or :uat"
@@ -46,14 +50,16 @@ module Malipopay
         conn.response :json, content_type: /\bjson$/
 
         conn.request :retry,
-                     max: @retries,
+                     max: @retries || DEFAULT_READ_RETRIES,
                      interval: 0.5,
                      interval_randomness: 0.5,
                      backoff_factor: 2,
                      retry_statuses: RETRYABLE_STATUS_CODES,
-                     methods: %i[get post put delete],
-                     retry_block: ->(env, _opts, _retries, _exc) {
-                       env.request_headers["X-Retry-Count"] = _retries.to_s
+                     # An empty list sends every decision to retry_if.
+                     methods: [],
+                     retry_if: ->(env, _exception) { repeat?(env.method, env.url.path) },
+                     retry_block: ->(env:, retry_count:, **) {
+                       env.request_headers["X-Retry-Count"] = retry_count.to_s
                      }
 
         conn.headers["apiToken"] = @api_key
@@ -66,6 +72,35 @@ module Malipopay
 
         conn.adapter Faraday.default_adapter
       end
+    end
+
+    # Retries the merchant set apply to every call. Otherwise only reads repeat.
+    #
+    # A 429 follows the same rule. Nothing is created when the rate limit
+    # answers, but it asks for a 60 second wait, so repeating after a second or
+    # two only adds refused requests. On retry_collection it means a prompt is
+    # already out.
+    def repeat?(method, path)
+      !@retries.nil? || read?(method, path)
+    end
+
+    # Whether a request only reads, so that sending it again changes nothing.
+    # The HTTP method is not enough: GET /payment/retry/:reference sends the
+    # payer a new prompt.
+    def read?(method, path)
+      method == :get && !path.include?("/payment/retry/")
+    end
+
+    # The error for a request that got no answer and may have been carried out.
+    def unanswered(message, method, path)
+      return Malipopay::ConnectionError.new(message) if read?(method, path)
+
+      advice = if path.include?("/payment")
+                 "The payment may exist: check its status by reference before trying again."
+               else
+                 "The request may have been carried out: check before trying again."
+               end
+      Malipopay::ConnectionError.new("#{message}. #{advice}")
     end
 
     def execute(method, path, params: {}, body: {})
@@ -82,9 +117,9 @@ module Malipopay
 
       handle_response(response)
     rescue Faraday::ConnectionFailed => e
-      raise Malipopay::ConnectionError.new("Connection failed: #{e.message}")
+      raise unanswered("Connection failed: #{e.message}", method, path)
     rescue Faraday::TimeoutError => e
-      raise Malipopay::ConnectionError.new("Request timed out: #{e.message}")
+      raise unanswered("Request timed out: #{e.message}", method, path)
     end
 
     def handle_response(response)

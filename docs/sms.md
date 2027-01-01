@@ -179,4 +179,4 @@ end
 - [Payments](./payments.md) -- collect payments that trigger SMS notifications
 - [Webhooks](./webhooks.md) -- automate SMS sending from webhook events
 - [Error Handling](./error-handling.md) -- handle SMS delivery failures
-- [Configuration](./configuration.md) -- configure timeouts and retries
+- [Configuration](./configuration.md) -- set the timeout, and what is repeated

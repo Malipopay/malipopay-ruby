@@ -12,7 +12,6 @@ client = Malipopay::Client.new(
   environment: :production,   # or :uat
   base_url: nil,              # overrides environment if set
   timeout: 30,                # request timeout in seconds
-  retries: 2,                 # automatic retries on transient errors
   webhook_secret: nil         # for webhook signature verification
 )
 ```
@@ -25,7 +24,7 @@ client = Malipopay::Client.new(
 | `environment` | `Symbol` | `:production` | `:production` or `:uat` |
 | `base_url` | `String` | `nil` | Custom base URL; overrides `environment` when set |
 | `timeout` | `Integer` | `30` | HTTP request timeout in seconds |
-| `retries` | `Integer` | `2` | Number of automatic retries for transient errors |
+| `retries` | `Integer` | not set | Automatic repeats. Leave out: payments are sent once. See [Retries](#retries) |
 | `webhook_secret` | `String` | `nil` | HMAC-SHA256 secret for webhook signature verification |
 
 ### Environment URLs
@@ -60,7 +59,7 @@ client.payments.collect(provider: :'M-Pesa', ...)
 ### Minimal Setup
 
 ```ruby
-# Production with defaults (30s timeout, 2 retries)
+# Production with defaults (30s timeout, payments sent once)
 client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 ```
 
@@ -73,14 +72,13 @@ client = Malipopay::Client.new(
 )
 ```
 
-### Custom Timeout and Retries
+### Custom Timeout
 
 ```ruby
 client = Malipopay::Client.new(
   api_key: ENV['MALIPOPAY_API_KEY'],
   environment: :production,
-  timeout: 60,    # longer timeout for slow networks
-  retries: 5      # more retries for critical operations
+  timeout: 90     # some collections take longer than the default 30 seconds
 )
 ```
 
@@ -135,8 +133,7 @@ MALIPOPAY_CLIENT = Malipopay::Client.new(
   api_key: Rails.application.credentials.dig(:malipopay, :api_key) ||
            ENV.fetch('MALIPOPAY_API_KEY'),
   environment: Rails.env.production? ? :production : :uat,
-  timeout: 30,
-  retries: 2,
+  timeout: 90,
   webhook_secret: Rails.application.credentials.dig(:malipopay, :webhook_secret) ||
                   ENV['MALIPOPAY_WEBHOOK_SECRET']
 )
@@ -260,17 +257,25 @@ client = Malipopay::Client.new(api_key: key, timeout: 120)
 
 ### Retries
 
-The `retries` option controls how many times the SDK retries on transient errors (5xx and connection failures):
+Leave `retries` out unless you have a reason to set it.
+
+| `retries` | Reads (`list`, `get`, `search`, `verify`) | Payments, payouts, links, `retry_collection`, invoices, SMS and every other change |
+|-----------|-------------------------------------------|------------------------------------------------------------------------------------|
+| left out | repeated up to 2 times | sent once |
+| `0` | sent once | sent once |
+| `n` | repeated up to `n` times | repeated up to `n` times |
+
+A repeat happens after a 429, a 5xx (500, 502, 503, 504) or a timeout, with a growing wait in between.
+
+**Do not set `retries` on a client that takes or sends money.** When an answer is lost, the payment may already exist. Each repeat can make another payment and put another prompt on your customer's phone. Your `reference` does not prevent this. What to do instead is in [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
+
+If you want more repeats for reads, use a second client for them:
 
 ```ruby
-# No automatic retries (handle retries yourself)
-client = Malipopay::Client.new(api_key: key, retries: 0)
-
-# Aggressive retries for critical operations
-client = Malipopay::Client.new(api_key: key, retries: 5)
+reader = Malipopay::Client.new(api_key: key, retries: 4)
 ```
 
-The SDK uses exponential backoff between retries (1s, 2s, 4s, ...).
+Before version 1.2.0 the first repeat failed with an `ArgumentError`, so the real error never reached you. On an older version, set `retries: 0`.
 
 ## Security Best Practices
 
@@ -295,6 +300,6 @@ The SDK uses exponential backoff between retries (1s, 2s, 4s, ...).
 ## Next Steps
 
 - [Getting Started](./getting-started.md) -- quick start guide
-- [Error Handling](./error-handling.md) -- handle errors and configure retries
+- [Error Handling](./error-handling.md) -- handle errors, and check a payment that got no answer
 - [Webhooks](./webhooks.md) -- webhook configuration
 - [Payments](./payments.md) -- payment operations

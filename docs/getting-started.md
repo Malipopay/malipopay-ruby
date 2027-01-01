@@ -92,18 +92,19 @@ client = Malipopay::Client.new(
 
 When `base_url` is set, it takes precedence over the `environment` setting.
 
-## Configuring Timeouts and Retries
+## Configuring the Timeout
 
-The SDK automatically retries transient failures. You can adjust timeout and retry behavior:
+Some collections take longer than the default 30 seconds, so give payments more time:
 
 ```ruby
 client = Malipopay::Client.new(
   api_key: ENV['MALIPOPAY_API_KEY'],
   environment: :production,
-  timeout: 60,    # seconds (default: 30)
-  retries: 3      # automatic retries (default: 2)
+  timeout: 90     # seconds (default: 30)
 )
 ```
+
+A payment is sent once. Leave `retries` out on a client that takes payments: see [Configuration](./configuration.md#retries).
 
 ## Complete Minimal Example
 

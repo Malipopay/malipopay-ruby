@@ -205,10 +205,10 @@ puts "Send this link to the customer: #{link['payment_url']}"
 
 ## Retry Failed Collections
 
-If a collection failed due to a transient issue (timeout, network error), you can retry it:
+If a collection has failed (the customer did not respond in time, for example), you can send the prompt again. Check its status first: a payment that is still pending can still be paid, and another prompt could make the customer pay twice. A timeout on your side does not mean the payment failed.
 
 ```ruby
-retry_result = client.payments.retry('INV-2024-0042')
+retry_result = client.payments.retry_collection('INV-2024-0042')
 
 if retry_result['success']
   puts 'Collection retry initiated. Customer will receive a new USSD push.'
@@ -266,8 +266,8 @@ rescue Malipopay::AuthenticationError
   # Bad API key
   puts 'Check your API key.'
 rescue Malipopay::RateLimitError
-  # Too many requests -- back off and retry
-  puts 'Rate limited. Please wait and retry.'
+  # Too many requests -- wait before sending more
+  puts 'Rate limited. Please wait.'
 rescue Malipopay::ConnectionError => e
   # Network issue
   puts "Network error: #{e.message}"

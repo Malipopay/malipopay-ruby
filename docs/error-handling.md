@@ -49,14 +49,14 @@ rescue Malipopay::NotFoundError
   puts 'The requested resource was not found.'
 
 rescue Malipopay::RateLimitError
-  puts 'Too many requests. Back off and retry.'
+  puts 'Too many requests. Wait before sending more.'
 
 rescue Malipopay::ApiError => e
-  # Malipopay server error -- transient, safe to retry
-  puts "Server error (#{e.message}). Retrying..."
+  # Malipopay server error. The payment may exist: check before sending again
+  puts "Server error: #{e.message}"
 
 rescue Malipopay::ConnectionError => e
-  # Network-level failure
+  # No answer. The payment may exist: check before sending again
   puts "Connection failed: #{e.message}"
 
 rescue Malipopay::Error => e
@@ -74,93 +74,59 @@ Every `Malipopay::Error` includes:
 | `message` | `String` | Human-readable error description |
 | `status_code` | `Integer` or `nil` | HTTP status code (`nil` for `ConnectionError`) |
 
-## Retry Strategies
+## When a Payment Call Gets No Clear Answer
 
-The SDK automatically retries transient errors (5xx, connection timeouts) based on the `retries` option. You can also implement your own retry logic for specific cases.
-
-### Built-in Retries
+A `ConnectionError` (timeout or lost connection) or an `ApiError` (5xx) does not mean the payment failed. Malipopay may have created it and sent the prompt. Sending it again can make a second payment, so look first:
 
 ```ruby
-client = Malipopay::Client.new(
-  api_key: ENV['MALIPOPAY_API_KEY'],
-  retries: 3  # retry up to 3 times on transient failures (default: 2)
-)
-```
+# Your own reference, saved before you call. It is how you find the payment again.
+reference = 'ORD-2024-200'
 
-The SDK uses exponential backoff between retries. It will only retry on:
-- `Malipopay::ApiError` (5xx responses)
-- `Malipopay::ConnectionError` (network timeouts and DNS failures)
-
-It will **not** retry on:
-- `AuthenticationError` (fix your API key)
-- `PermissionError` (check your API key scopes)
-- `ValidationError` (fix your request)
-- `NotFoundError` (the resource doesn't exist)
-- `RateLimitError` (handled separately -- see below)
-
-### Custom Retry for Rate Limits
-
-```ruby
-def with_rate_limit_retry(max_retries: 3)
-  attempts = 0
-
-  begin
-    yield
-  rescue Malipopay::RateLimitError
-    attempts += 1
-    raise if attempts > max_retries
-
-    delay = 2**attempts  # exponential backoff: 2s, 4s, 8s
-    puts "Rate limited. Retrying in #{delay}s..."
-    sleep delay
-    retry
-  end
-end
-
-# Usage
-result = with_rate_limit_retry do
+begin
   client.payments.collect(
+    reference: reference,
     amount: 75_000,
     currency: 'TZS',
     phone: '255712345678',
     provider: 'M-Pesa',
-    reference: 'ORD-2024-200',
-    description: 'Retry example'
+    description: 'Order 200'
   )
+rescue Malipopay::ConnectionError, Malipopay::ApiError
+  # No clear answer. Look before sending again.
+  found = client.payments.search(customerReference: reference)
+  # A payment is there: follow its status. Do not collect again.
+  # Nothing is there: wait a minute, look once more, then send it again.
 end
 ```
 
-### Generic Retry Helper
+Two things make this work:
+
+- **Send your own `reference` with every payment**, unique for each order, and save it before the call. Malipopay stores it as `customerReference`. It is a label for finding the payment; it does not stop a second one.
+- **Check the status before you act.** A payment that is still pending can be paid at any moment.
+
+For a payout, look at its status before you approve or send it again.
+
+## What the SDK Repeats by Itself
+
+Reads are repeated up to 2 times after a 429, a 5xx or a timeout. Calls that create, send or change something are sent once, unless you set [`retries`](./configuration.md#retries).
+
+These are never repeated, because the same request gives the same error:
+- `AuthenticationError` (fix your API key)
+- `PermissionError` (check your API key scopes)
+- `ValidationError` (fix your request)
+- `NotFoundError` (the resource doesn't exist)
+
+### Rate Limits
+
+`RateLimitError` has a `retry_after` value in seconds, from the `Retry-After` header. The limit refuses a request before any payment is made, so after that wait you can send a collection again:
 
 ```ruby
-def with_retry(max_retries: 3, on: [Malipopay::ApiError, Malipopay::ConnectionError])
-  attempts = 0
-
-  begin
-    yield
-  rescue *on => e
-    attempts += 1
-    raise if attempts > max_retries
-
-    delay = 2**attempts
-    puts "#{e.class}: #{e.message}. Retry #{attempts}/#{max_retries} in #{delay}s..."
-    sleep delay
-    retry
-  end
-end
-
-# Usage
-result = with_retry(max_retries: 5) do
-  client.payments.disburse(
-    amount: 250_000,
-    currency: 'TZS',
-    phone: '255754321098',
-    provider: 'Airtel Money',
-    reference: 'PAY-2024-055',
-    description: 'Supplier payment'
-  )
-end
+rescue Malipopay::RateLimitError => e
+  wait = e.retry_after || 60
+  # Put the order back in your queue and send it after `wait` seconds.
 ```
+
+On `retry_collection`, a 429 means a prompt is already on its way. Wait for its result.
 
 ## Common Errors and Solutions
 
@@ -185,7 +151,6 @@ end
 | "phone must be a valid Tanzanian number" | Phone number not in `255xxxxxxxxx` format | Use the full international format: `255712345678` |
 | "amount must be greater than 0" | Zero or negative amount | Provide a positive integer amount in TZS |
 | "provider is required" | Missing `provider` field | Specify one of: `M-Pesa`, `Airtel Money`, `Mixx`, `Halopesa`, `T-Pesa`, `CRDB`, `NMB` |
-| "reference must be unique" | Duplicate reference string | Generate a unique reference per transaction |
 | "currency must be TZS" | Unsupported currency | Malipopay currently supports TZS only |
 
 ### NotFoundError (404)
@@ -200,20 +165,20 @@ end
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Rate limit exceeded" | Too many API calls in a short period | Implement exponential backoff; batch operations where possible |
+| "Rate limit exceeded" | Too many API calls in a short period | Wait `retry_after` seconds; batch operations where possible |
 
 ### ApiError (5xx)
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Internal server error" | Temporary server issue | Retry after a short delay; these are transient |
+| "Internal server error" | Temporary server issue | For a payment, check its status by reference first |
 | "Service unavailable" | Maintenance or provider downtime | Check [status.malipopay.co.tz](https://status.malipopay.co.tz) for updates |
 
 ### ConnectionError
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Request timed out" | Network latency or server unresponsive | Increase `timeout` in client options; check network connectivity |
+| "Request timed out" | Network latency or server unresponsive | For a payment, check its status by reference first. Then increase `timeout` or check your network |
 | "DNS resolution failed" | Cannot resolve the API hostname | Verify your DNS settings and internet connection |
 
 ## Logging Errors
@@ -269,6 +234,6 @@ end
 
 ## Next Steps
 
-- [Configuration](./configuration.md) -- configure retries and timeouts at the client level
+- [Configuration](./configuration.md) -- set the timeout, and what is repeated
 - [Payments](./payments.md) -- payment operations that may raise these exceptions
 - [Webhooks](./webhooks.md) -- webhook signature verification errors

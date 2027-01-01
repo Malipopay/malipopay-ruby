@@ -168,20 +168,33 @@ def wait_for_payment(client, reference, timeout: 120, interval: 5)
   while Time.now < deadline
     result = client.payments.verify(reference)
 
-    return true if result['status'] == 'completed'
-    return false if result['status'] == 'failed'
+    return :paid if %w[SUCCESSFUL PAID].include?(result['status'])
+    return :not_paid if %w[FAILED REJECTED CUSTOMER_REJECTED CANCELLED EXPIRED].include?(result['status'])
 
     sleep interval
   end
 
-  false # timed out
+  :still_open # the customer can still pay: keep checking, do not collect again
 end
 
 # Wait up to 2 minutes, polling every 5 seconds
-paid = wait_for_payment(client, 'INV-2024-0042')
+outcome = wait_for_payment(client, 'INV-2024-0042')
 ```
 
 > **Recommendation:** Use webhooks instead of polling in production. Polling is acceptable for testing, CLI tools, and reconciliation scripts.
+
+## Payment Statuses
+
+| Status | Meaning |
+| ------ | ------- |
+| `SUCCESSFUL`, `PAID` | The money arrived |
+| `PARTIAL` | Part of the amount arrived, the rest can still be paid |
+| `PENDING`, `PROCESSING`, `PROCESSED`, `APPROVED` | Still open: the customer can still pay, or the payout is on its way |
+| `AWAITING_APPROVAL` | Waiting for someone in your business to approve it |
+| `SUSPENDED` | Paused by your business |
+| `FAILED`, `REJECTED`, `CUSTOMER_REJECTED`, `CANCELLED`, `EXPIRED` | Closed without payment |
+
+Treat a status you do not know as still open, and do not collect again because of it.
 
 ## Payment Links
 

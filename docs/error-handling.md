@@ -23,14 +23,12 @@ Malipopay::Error (base)
 begin
   result = client.payments.collect(
     amount: 50_000,
-    currency: 'TZS',
     phoneNumber: '255712345678',
-    provider: 'M-Pesa',
     reference: 'ORD-2024-100',
     description: 'Monthly subscription'
   )
 
-  puts "Collection initiated: #{result['reference']}"
+  puts "Collection initiated: #{result['data']['reference']}"
 
 rescue Malipopay::AuthenticationError
   # API key is invalid or expired
@@ -86,9 +84,7 @@ begin
   client.payments.collect(
     reference: reference,
     amount: 75_000,
-    currency: 'TZS',
     phoneNumber: '255712345678',
-    provider: 'M-Pesa',
     description: 'Order 200'
   )
 rescue Malipopay::ConnectionError, Malipopay::ApiError
@@ -152,7 +148,6 @@ On `retry_collection`, a 429 means a prompt is already on its way. Wait for its 
 |-------|-------|----------|
 | "phone must be a valid Tanzanian number" | Phone number not in `255xxxxxxxxx` format | Use the full international format: `255712345678` |
 | "amount must be greater than 0" | Zero or negative amount | Provide a positive integer amount in TZS |
-| "provider is required" | Missing `provider` field | Specify one of: `M-Pesa`, `Airtel Money`, `Mixx`, `Halopesa`, `T-Pesa`, `CRDB`, `NMB` |
 | "currency must be TZS" | Unsupported currency | Malipopay currently supports TZS only |
 
 ### NotFoundError (404)
@@ -195,9 +190,7 @@ logger = Logger.new($stdout)
 begin
   result = client.payments.collect(
     amount: 30_000,
-    currency: 'TZS',
     phoneNumber: '255622345678',
-    provider: 'Halopesa',
     reference: 'ORD-2024-300',
     description: 'Logging example'
   )

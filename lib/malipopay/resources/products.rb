@@ -8,7 +8,8 @@ module Malipopay
       end
 
       # Create a new product
-      # @param params [Hash] Product parameters (name, price, description, etc.)
+      # Needs a dashboard sign-in, not open to API keys yet.
+      # @param params [Hash] Product parameters (name, unit_price, description)
       # @return [Hash] Created product
       def create(params)
         @http.post("/api/v1/product", body: params)
@@ -36,6 +37,7 @@ module Malipopay
       end
 
       # Update an existing product
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param id [String] Product ID
       # @param params [Hash] Updated product parameters
       # @return [Hash] Updated product

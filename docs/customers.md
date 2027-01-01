@@ -1,133 +1,62 @@
 # Customers
 
-The `customers` resource lets you create, retrieve, search, and verify customer records. Customers are linked to payments, invoices, and transaction history in Malipopay.
+A customer is saved by itself when you collect from a phone number or make an invoice for one. You do not have to add it first.
 
-## Create a Customer
+## Check a phone number
 
-```ruby
-customer = client.customers.create(
-  firstname: 'Juma', lastname: 'Bakari',
-  phoneNumber: '255712345678',
-  email: 'juma.bakari@example.com',
-  address: 'Plot 45, Samora Avenue, Dar es Salaam',
-  customer_type: 'individual',
-  notes: 'Preferred payment method: M-Pesa'
-)
-
-if customer['success']
-  puts "Customer created: #{customer['data']['id']}"
-end
-```
-
-### Create a Business Customer
+Gives the name the network has for the number. If you have no customer with this number yet, it is saved as one.
 
 ```ruby
-business = client.customers.create(
-  name: 'Kilimanjaro Trading Co.',
-  phoneNumber: '255222123456',
-  email: 'accounts@kilitrade.co.tz',
-  address: 'Industrial Area, Arusha',
-  customer_type: 'business',
-  tin: '123-456-789',
-  notes: 'Net 30 payment terms'
-)
+require 'malipopay'
+
+client = Malipopay::Client.new(api_key: ENV.fetch('MALIPOPAY_API_KEY'))
+
+customer = client.customers.verify_customer(phoneNumber: '255712345678')
+
+puts customer['data']['firstname']
+puts customer['data']['lastname']
+puts customer['data']['mno'] # the mobile network
 ```
 
-## List All Customers
+When the network gives no name, the answer is a customer called `Malipo` `Pay`, with `business_name` set to `Malipopay`. That means "name not known", so do not show it as the customer's name.
+
+## Get a customer
 
 ```ruby
-customers = client.customers.list
+# By the id Malipopay gave it
+customer = client.customers.get('64a1b2c3d4e5f6a7b8c9d0e1')
 
-if customers['success']
-  customers['data']['docs'].each do |c|
-    puts "#{c['firstname']} #{c['lastname']} (#{c['phoneNumber']})"
-  end
-end
+# By phone number
+by_phone = client.customers.get_by_phone('255712345678')
+
+# By customer number (customer_no)
+by_number = client.customers.get_by_number('X7K2QF')
 ```
 
-## Get a Customer by ID
+You only get customers of your own business.
+An unknown phone number or customer number gives an empty answer, and an unknown id a not-found error.
 
-```ruby
-customer = client.customers.get('cust_abc123')
+| Field | |
+| --- | --- |
+| `_id` | The customer's id |
+| `customer_no` | The customer's number |
+| `firstname`, `lastname` | The name |
+| `business_name` | The business's name, if there is one |
+| `phoneNumber` | Like `255712345678` |
+| `mno` | The mobile network |
+| `email` | If there is one |
 
-if customer['success']
-  puts "Name: #{customer['data']['firstname']}"
-  puts "Phone: #{customer['data']['phoneNumber']}"
-  puts "Email: #{customer['data']['email']}"
-end
-```
+## Calls that need a dashboard sign-in
 
-## Get a Customer by Phone Number
+These calls are in the SDK, but the server answers an API key with an error. They need a dashboard sign-in and are not open to API keys yet. Use the [dashboard](https://pay.malipopay.co.tz) for now.
 
-Look up a customer using their phone number:
+| Call | What it does |
+| --- | --- |
+| `customers.create` | Add a customer |
+| `customers.list` | List your customers |
+| `customers.search` | Search your customers |
 
-```ruby
-customer = client.customers.get_by_phone('255712345678')
+## Next
 
-if customer['success']
-  puts "Found: #{customer['data']['firstname']}"
-end
-```
-
-## Get a Customer by Customer Number
-
-Look up using the Malipopay-assigned customer number:
-
-```ruby
-customer = client.customers.get_by_number('CUST-2024-001')
-
-if customer['success']
-  puts "Found: #{customer['data']['firstname']}"
-end
-```
-
-## Search Customers
-
-Search by name, phone, email, or other fields:
-
-```ruby
-results = client.customers.search(query: 'Juma')
-
-if results['success']
-  puts "Found #{results['data']['docs'].length} customers"
-end
-```
-
-## Verify a Customer
-
-Customer verification is useful for KYC (Know Your Customer) compliance. This checks the customer's identity against the phone number or ID document registered with their mobile money provider:
-
-```ruby
-verification = client.customers.verify_customer(
-  phoneNumber: '255712345678',
-  provider: 'M-Pesa'
-)
-
-if verification['success']
-  puts "Verified: #{verification['data']}"
-else
-  puts "Verification failed: #{verification['message']}"
-end
-```
-
-## Error Handling
-
-```ruby
-begin
-  customer = client.customers.create(
-    name: 'Incomplete Customer'
-    # missing phone -- will trigger validation error
-  )
-rescue Malipopay::ValidationError => e
-  puts "Missing required fields: #{e.message}"
-rescue Malipopay::NotFoundError
-  puts 'Customer not found.'
-rescue Malipopay::Error => e
-  puts "Error: #{e.message}"
-end
-```
-
-## Next Steps
-
-- [Invoices](./invoices.md) -- create invoices for your customers
-- [Payments](./payments.md) -- collect payments from customers
+- [Payments](./payments.md): collect from a customer
+- [Invoices](./invoices.md): bill a customer

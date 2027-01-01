@@ -8,6 +8,7 @@ module Malipopay
       end
 
       # List all transactions
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] The server reads no filters here: use paginate
       # @return [Hash] All transactions
       def list(params = {})
@@ -15,6 +16,7 @@ module Malipopay
       end
 
       # Get a transaction by ID
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param id [String] Transaction ID
       # @return [Hash] Transaction details
       def get(id)
@@ -22,6 +24,7 @@ module Malipopay
       end
 
       # Search transactions
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] A text search: query, page and limit. To filter
       #   by date or type, use paginate
       # @return [Hash] Search results
@@ -30,6 +33,7 @@ module Malipopay
       end
 
       # Walk through the transactions, a page at a time
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] limit, and the filters dateFrom, dateTo, type, search, accountId and more
       # @yield [Hash] Each page. The rows are in ["data"]["docs"]
       # @return [Enumerator] If no block given

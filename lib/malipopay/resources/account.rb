@@ -8,13 +8,15 @@ module Malipopay
       end
 
       # List all account transactions
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] The server reads no filters here: it returns the whole report
       # @return [Hash] Paginated list of account transactions
       def transactions(params = {})
         @http.get("/api/v1/account/allTransaction", params: params)
       end
 
-      # Does not search yet: it returns every account transaction. Use transactions.search
+      # Does not search yet: it returns every account transaction.
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param params [Hash] Not read
       # @return [Hash] Search results
       def search_transactions(params = {})

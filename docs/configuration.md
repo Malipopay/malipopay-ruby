@@ -46,14 +46,6 @@ client = Malipopay::Client.new(api_key: key, environment: :uat)
 client = Malipopay::Client.new(api_key: key, environment: 'uat')
 ```
 
-The same applies to provider names in payment methods -- you can use either:
-
-```ruby
-# Both work
-client.payments.collect(provider: 'M-Pesa', ...)
-client.payments.collect(provider: :'M-Pesa', ...)
-```
-
 ## Basic Configuration
 
 ### Minimal Setup
@@ -146,15 +138,13 @@ class PaymentsController < ApplicationController
   def create
     result = MALIPOPAY_CLIENT.payments.collect(
       amount: params[:amount].to_i,
-      currency: 'TZS',
       phoneNumber: params[:phone],
-      provider: params[:provider],
       reference: "ORD-#{SecureRandom.hex(6).upcase}",
       description: params[:description]
     )
 
     if result['success']
-      render json: { status: 'initiated', reference: result['reference'] }
+      render json: { status: 'initiated', reference: result['data']['reference'] }
     else
       render json: { error: result['message'] }, status: :unprocessable_entity
     end
@@ -230,9 +220,7 @@ end
 post '/payments' do
   result = settings.malipopay.payments.collect(
     amount: params[:amount].to_i,
-    currency: 'TZS',
     phoneNumber: params[:phone],
-    provider: 'M-Pesa',
     reference: "ORD-#{SecureRandom.hex(6).upcase}",
     description: 'Payment'
   )

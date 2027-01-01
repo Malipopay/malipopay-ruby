@@ -22,10 +22,13 @@
 
 ### Not working yet
 
-- `account.search_transactions`. It returns every account transaction. Use `transactions.search`.
+- `account.search_transactions`. It returns every account transaction.
 
 ### Guides
 
+- **Invoices: the guides and examples now use the names the server reads.** They said `unitPrice`, `dueDate`, `taxRate`, a customer id and `invoiceId`. The server does not read those, so it refuses an invoice made from the old guide. Use `unit_price`, `tax_code`, `due_date` and a `customer` with a phone number, and `invoice_no` to record a payment. Look for the old names in your code.
+- **Calls that an API key cannot make yet are marked.** Sending money out, approvals, lists of customers and transactions, and a few more need a dashboard sign-in. The server answers a key with an error. They are listed in the [README](README.md#calls-that-need-a-dashboard-sign-in) and in each call's own comment.
+- Fields that the server does not read are gone from the payment examples, such as `provider`, `currency` and `callbackUrl`. The network comes from the phone number, and the webhook address from your dashboard.
 - **Check the status and the amount before you hand over anything.** `payment.confirmed` also comes when only part of the amount has arrived. Every example now does both checks, and compares with the price in your own records. Look for this in your code.
 - The webhook guide says which header carries which signature while you change the webhook secret.
 - **The payment statuses are the real ones.** A paid payment is `SUCCESSFUL` or `PAID`. The guides said `completed`, which no payment ever has, so a check for it never saw a paid payment. The status is in `result["data"]["status"]`.

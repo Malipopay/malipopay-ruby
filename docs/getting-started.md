@@ -47,14 +47,12 @@ client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 
 result = client.payments.collect(
   amount: 50_000,
-  currency: 'TZS',
   phoneNumber: '255712345678',
-  provider: 'M-Pesa',
   reference: 'ORDER-2024-001',
   description: 'Payment for office supplies'
 )
 
-puts "Collection initiated: #{result['reference']}" if result['success']
+puts "Collection initiated: #{result['data']['reference']}" if result['success']
 ```
 
 When this runs, the customer at `255712345678` receives a USSD push prompt on their phone asking them to confirm the TZS 50,000 payment with their M-Pesa PIN.
@@ -126,9 +124,7 @@ begin
   # Step 1: Initiate collection
   collection = client.payments.collect(
     amount: 15_000,
-    currency: 'TZS',
     phoneNumber: '255754321098',
-    provider: 'Airtel Money',
     reference: reference,
     description: 'Monthly subscription'
   )

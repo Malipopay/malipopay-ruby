@@ -36,6 +36,7 @@ module Malipopay
       end
 
       # Update an existing invoice
+      # Needs a dashboard sign-in, not open to API keys yet.
       # @param id [String] Invoice ID
       # @param params [Hash] Updated invoice parameters
       # @return [Hash] Updated invoice
@@ -44,14 +45,15 @@ module Malipopay
       end
 
       # Record a payment against an invoice
-      # @param params [Hash] Payment parameters (invoiceId, amount, reference, etc.)
+      # @param params [Hash] Payment parameters (invoice_no or invoice_id, amount, channel, reference)
       # @return [Hash] Payment record response
       def record_payment(params)
         @http.post("/api/v1/invoice/record-payment", body: params)
       end
 
       # Approve a draft invoice
-      # @param params [Hash] Approval parameters (invoiceId, etc.)
+      # Needs a dashboard sign-in, not open to API keys yet.
+      # @param params [Hash] Approval parameters (invoice_id, type)
       # @return [Hash] Approval response
       def approve_draft(params)
         @http.post("/api/v1/invoice/approve-draft", body: params)

@@ -1,165 +1,64 @@
 # Payments
 
-The `payments` resource handles all payment operations: mobile money collections, disbursements, payment verification, payment links, and search.
+Collect money from a customer's phone, share a payment link, and follow a payment until it is paid. Amounts are whole shillings: `15000` is TZS 15,000.
 
-## How Payments Work in Tanzania
+The SDK's calls that pay money out are not open to API keys yet. See [Calls that need a dashboard sign-in](#calls-that-need-a-dashboard-sign-in).
 
-Malipopay integrates with Tanzania's major mobile money and banking networks:
+## Collect from a phone
 
-- **Vodacom M-Pesa** -- largest mobile money network
-- **Airtel Money** -- second-largest MNO
-- **Tigo Pesa (Mixx by Yas)** -- merged MNO brand
-- **Halotel Halopesa** -- growing rural network
-- **TTCL T-Pesa** -- state telco mobile money
-- **USSD (*146*08#)** -- unified USSD payment channel
-- **Bank transfers** -- CRDB, NMB, and other banks via H2H integration
-- **Card payments** -- Visa and Mastercard
-
-### Collection Flow
-
-1. Your app calls `collect` with the customer's phone number and amount
-2. Malipopay sends a USSD push to the customer's phone
-3. The customer sees a prompt like: *"Pay TZS 50,000 to ACME Ltd? Enter PIN to confirm"*
-4. The customer enters their mobile money PIN
-5. Malipopay receives the confirmation and notifies you via webhook
-6. You can also poll using `verify`
-
-### Disbursement Flow
-
-1. Your app calls `disburse` with the recipient's phone/account and amount
-2. Malipopay processes the transfer from your merchant float
-3. The recipient receives the funds in their mobile money or bank account
-4. You receive a webhook notification with the result
-
-## Mobile Money Collection
-
-Collect payments from any supported mobile money provider:
+Malipopay sends a prompt to the customer's phone, and the customer confirms it with their PIN. The network is worked out from the phone number, so you do not send it.
 
 ```ruby
-# M-Pesa collection
-mpesa = client.payments.collect(
-  amount: 75_000,
-  currency: 'TZS',
+require 'malipopay'
+
+client = Malipopay::Client.new(api_key: ENV.fetch('MALIPOPAY_API_KEY'))
+
+payment = client.payments.collect(
+  description: 'Order #5678',
+  amount: 45_000,
   phoneNumber: '255712345678',
-  provider: 'M-Pesa',
-  reference: 'INV-2024-0042',
-  description: 'Invoice payment - Office furniture'
+  reference: 'ORDER-5678'  # your own, so you can find the payment again
 )
 
-# Airtel Money collection
-airtel = client.payments.collect(
-  amount: 25_000,
-  currency: 'TZS',
-  phoneNumber: '255782345678',
-  provider: 'Airtel Money',
-  reference: 'INV-2024-0043',
-  description: 'Delivery fee'
-)
-
-# Halopesa collection
-halo = client.payments.collect(
-  amount: 10_000,
-  currency: 'TZS',
-  phoneNumber: '255622345678',
-  provider: 'Halopesa',
-  reference: 'INV-2024-0044',
-  description: 'Service charge'
-)
-
-# Tigo Pesa / Mixx by Yas collection
-tigo = client.payments.collect(
-  amount: 35_000,
-  currency: 'TZS',
-  phoneNumber: '255652345678',
-  provider: 'Mixx',
-  reference: 'INV-2024-0045',
-  description: 'Consultation fee'
-)
-
-# T-Pesa collection
-tpesa = client.payments.collect(
-  amount: 20_000,
-  currency: 'TZS',
-  phoneNumber: '255742345678',
-  provider: 'T-Pesa',
-  reference: 'INV-2024-0046',
-  description: 'Registration fee'
-)
+puts payment['data']['reference'] # the payment's number at Malipopay
+puts payment['data']['status'] # still open: the customer has not confirmed yet
 ```
 
-## Card Payments
+| Field | |
+| --- | --- |
+| `amount` | Needed. A number |
+| `phoneNumber` | Needed. Like `255712345678`, without a `+` |
+| `description` | What the payment is for |
+| `reference` | Your own reference. It comes back as `customerReference` |
+| `amountType` | `FULL`, `FIXED` or `FLEXIBLE` |
 
-Collect payments via Visa or Mastercard:
+Your `reference` is a label. Two payments with the same one are two payments.
+
+## Is it paid?
+
+The payment is still open when the call returns. Wait for the [webhook](./webhooks.md): it arrives when the payment is paid or has failed. You can also ask:
 
 ```ruby
-card = client.payments.collect(
-  amount: 150_000,
-  currency: 'TZS',
-  provider: 'Card',
-  reference: 'INV-2024-0050',
-  description: 'Annual membership',
-  customer_email: 'juma@example.com',
-  redirect_url: 'https://yoursite.co.tz/payment/success'
-)
-
-# The result includes a checkout URL for the customer
-puts "Redirect customer to: #{card['checkout_url']}"
+found = client.payments.verify('ML00001')
+puts found['data']['status']
 ```
 
-## Disbursement
+The statuses:
 
-Send money to mobile money wallets or bank accounts:
+| Status | Meaning |
+| ------ | ------- |
+| `SUCCESSFUL`, `PAID` | The money arrived |
+| `PARTIAL` | Part of the amount arrived, the rest can still be paid |
+| `PENDING`, `PROCESSING`, `PROCESSED`, `APPROVED` | Still open: the customer can still pay, or the payout is on its way |
+| `AWAITING_APPROVAL` | Waiting for someone in your business to approve it |
+| `SUSPENDED` | Paused by your business |
+| `FAILED`, `REJECTED`, `CUSTOMER_REJECTED`, `CANCELLED`, `EXPIRED` | Closed without payment |
 
-```ruby
-# Disburse to M-Pesa wallet
-disbursement = client.payments.disburse(
-  amount: 150_000,
-  currency: 'TZS',
-  phoneNumber: '255712345678',
-  provider: 'M-Pesa',
-  reference: 'PAYOUT-2024-001',
-  description: 'Salary payment - January 2024'
-)
+Treat a status you do not know as still open, and do not collect again because of it.
 
-# Disburse to bank account (CRDB)
-bank_disbursement = client.payments.disburse(
-  amount: 500_000,
-  currency: 'TZS',
-  account_number: '01J1234567890',
-  bank_code: 'CRDB',
-  account_name: 'Juma Hassan',
-  reference: 'PAYOUT-2024-002',
-  description: 'Vendor payment'
-)
+### Wait for the answer in your own code
 
-# Disburse to NMB account
-nmb_disbursement = client.payments.disburse(
-  amount: 2_500_000,
-  currency: 'TZS',
-  account_number: '2345678901',
-  bank_code: 'NMB',
-  account_name: 'Maria Joseph',
-  reference: 'PAYOUT-2024-003',
-  description: 'Contractor payout'
-)
-```
-
-## Payment Verification
-
-After initiating a collection, verify the payment status. In production you should rely on webhooks, but polling is useful for synchronous flows and reconciliation:
-
-```ruby
-# Verify by reference
-status = client.payments.verify('INV-2024-0042')
-
-if status['success']
-  puts "Payment status: #{status['data']['status']}"
-end
-```
-
-### Polling with Timeout
-
-For cases where you need to wait for the customer to complete the payment:
+Useful in a script or a test. In your shop, use the webhook.
 
 ```ruby
 def wait_for_payment(client, reference, timeout: 120, interval: 5)
@@ -181,117 +80,70 @@ end
 outcome = wait_for_payment(client, 'INV-2024-0042')
 ```
 
-> **Recommendation:** Use webhooks instead of polling in production. Polling is acceptable for testing, CLI tools, and reconciliation scripts.
+**A payment that is still open is not a failed one.** The customer can still pay, so keep checking and do not collect again. The same goes for a timeout or a `504`: look for the payment by your own reference first. See [Error handling](./error-handling.md).
 
-## Payment Statuses
+## Payment links
 
-| Status | Meaning |
-| ------ | ------- |
-| `SUCCESSFUL`, `PAID` | The money arrived |
-| `PARTIAL` | Part of the amount arrived, the rest can still be paid |
-| `PENDING`, `PROCESSING`, `PROCESSED`, `APPROVED` | Still open: the customer can still pay, or the payout is on its way |
-| `AWAITING_APPROVAL` | Waiting for someone in your business to approve it |
-| `SUSPENDED` | Paused by your business |
-| `FAILED`, `REJECTED`, `CUSTOMER_REJECTED`, `CANCELLED`, `EXPIRED` | Closed without payment |
-
-Treat a status you do not know as still open, and do not collect again because of it.
-
-## Payment Links
-
-Generate a shareable payment link that customers can use to pay via any supported method:
+A link to a page where the customer pays. Send it by SMS, WhatsApp or email.
 
 ```ruby
 link = client.payments.create_link(
-  amount: 250_000,
-  currency: 'TZS',
-  reference: 'LINK-2024-001',
-  description: 'Annual membership fee',
-  customer_name: 'Asha Mwalimu',
-  customer_email: 'asha@example.com',
-  customer_phone: '255712345678',
-  redirect_url: 'https://yoursite.co.tz/payment/success',
-  callback_url: 'https://yoursite.co.tz/api/webhooks/malipopay'
+  amount: 50_000,
+  phoneNumber: '255712345678',  # the customer's number, needed
+  description: 'Annual membership',
+  reference: 'MEMBER-0042'
 )
 
-puts "Send this link to the customer: #{link['data']['link']}"
+puts link['data']['link'] # the address to send
 ```
 
-## Retry Failed Collections
+It takes the same fields as a collection.
 
-If a collection has failed (the customer did not respond in time, for example), you can send the prompt again. Check its status first: a payment that is still pending can still be paid, and another prompt could make the customer pay twice. A timeout on your side does not mean the payment failed.
+## Send the prompt again
+
+For a collection that has failed, for example because the customer was too late. **Check its status first:** a payment that is still open can still be paid, and a second prompt can make the customer pay twice.
 
 ```ruby
-retry_result = client.payments.retry_collection('INV-2024-0042')
-
-if retry_result['success']
-  puts 'Collection retry initiated. Customer will receive a new USSD push.'
-end
+client.payments.retry_collection('ML00001')
 ```
 
-## List and Search Payments
-
-### List All Payments
+## Find payments
 
 ```ruby
-payments = client.payments.list
-
-if payments['success']
-  puts "Total payments: #{payments['data']['totalDocs']}"
-end
+payment = client.payments.get('ML00001')
+puts payment['data']['status']
 ```
-
-### Search Payments
 
 ```ruby
-results = client.payments.search(customerReference: 'ORD-2024-200', dateFrom: '2024-01-01', dateTo: '2024-01-31')
+# By the reference you sent when you made the payment
+found = client.payments.search(customerReference: 'ORDER-5678')
+
+# The paid ones of January, page 2
+january = client.payments.list(
+  status: 'SUCCESSFUL',
+  dateFrom: '2027-01-01',
+  dateTo: '2027-01-31',  # this day is included
+  page: 2,
+  limit: 50
+)
+january['data']['docs'].each { |payment| puts "#{payment['reference']} #{payment['status']}" }
 ```
 
-### Get Payment by Reference
+`list` and `search` filter on `status`, `mode` (`CHARGE` or `PAYOUT`), `customerReference`, `reference`, `phone`, `fullName`, `network`, `dateFrom` and `dateTo`.
 
-```ruby
-payment = client.payments.get('INV-2024-0042')
+## Calls that need a dashboard sign-in
 
-if payment['success']
-  puts "Amount: #{payment['data']['amount']}"
-  puts "Status: #{payment['data']['status']}"
-  puts "Provider: #{payment['data']['provider']}"
-end
-```
+These calls are in the SDK, but the server answers an API key with an error. They need a dashboard sign-in and are not open to API keys yet. Use the [dashboard](https://pay.malipopay.co.tz) for now.
 
-## Error Handling for Payments
+| Call | What it does |
+| --- | --- |
+| `payments.disburse` | Send money out |
+| `payments.approve` | Approve a payout |
 
-Always wrap payment operations in begin/rescue:
+A payout you make in the dashboard does send its [webhook](./webhooks.md), so your system can follow it.
 
-```ruby
-begin
-  result = client.payments.collect(
-    amount: 50_000,
-    currency: 'TZS',
-    phoneNumber: '255712345678',
-    provider: 'M-Pesa',
-    reference: 'ORDER-001',
-    description: 'Test payment'
-  )
-rescue Malipopay::ValidationError => e
-  # Invalid parameters (wrong phone format, missing fields, etc.)
-  puts "Validation error: #{e.message}"
-rescue Malipopay::AuthenticationError
-  # Bad API key
-  puts 'Check your API key.'
-rescue Malipopay::RateLimitError
-  # Too many requests -- wait before sending more
-  puts 'Rate limited. Please wait.'
-rescue Malipopay::ConnectionError => e
-  # Network issue
-  puts "Network error: #{e.message}"
-rescue Malipopay::Error => e
-  # Catch-all for other SDK errors
-  puts "Payment error: #{e.message}"
-end
-```
+## Next
 
-## Next Steps
-
-- [Webhooks](./webhooks.md) -- receive real-time payment status updates
-- [Invoices](./invoices.md) -- create invoices and record payments against them
-- [Error Handling](./error-handling.md) -- comprehensive error handling patterns
+- [Webhooks](./webhooks.md): hear it the moment a payment is paid
+- [Invoices](./invoices.md): bill a customer
+- [Error handling](./error-handling.md): what to do when there is no clear answer

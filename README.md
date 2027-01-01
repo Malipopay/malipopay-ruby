@@ -41,7 +41,7 @@ client = Malipopay::Client.new(
 | `environment`    | `:production` | `:production` or `:uat`              |
 | `base_url`       | `nil`         | Override the base URL                |
 | `timeout`        | `30`          | Request timeout in seconds           |
-| `retries`        | not set       | Leave out: payments are sent once, reads are repeated twice. Set: applies to payments too |
+| `retries`        | `2`           | How often a read is repeated (default 2). A payment is always sent once |
 | `webhook_secret` | `nil`         | Secret for verifying webhook events  |
 
 ## Resources
@@ -73,7 +73,7 @@ status = client.payments.verify("PAY-REF-123")
 payments = client.payments.list(page: 1, limit: 20)
 
 # Search payments
-results = client.payments.search(status: "completed", dateFrom: "2026-01-01")
+results = client.payments.search(status: "SUCCESSFUL", dateFrom: "2026-01-01")
 
 # Approve a pending payment
 client.payments.approve(reference: "PAY-REF-123")

@@ -98,11 +98,19 @@ RSpec.describe "automatic retries" do
   end
 
   context "when the merchant set them" do
-    [0, 1, 2].each do |retries|
-      it "retries: #{retries} applies to a collection and to a read" do
-        failure { client(retries: retries).payments.collect({ amount: 1 }) }
-        expect(@seen.size).to eq(1 + retries)
-        @seen.clear
+    # Our own guides once advised 2, 3 and 5 for payments.
+    sends_once.each do |name, call|
+      [502, 429, :never, :hang_up].each do |answer|
+        it "still sends #{name} once on #{answer}" do
+          @answer = answer
+          failure { call.call(client(retries: 3)) }
+          expect(@seen.size).to eq(1)
+        end
+      end
+    end
+
+    [0, 1, 3].each do |retries|
+      it "retries: #{retries} applies to a read" do
         failure { client(retries: retries).payments.list }
         expect(@seen.size).to eq(1 + retries)
       end
@@ -113,7 +121,7 @@ RSpec.describe "automatic retries" do
     # 1.1.1 raised ArgumentError from its own retry hook and hid the real one.
     it "is the API's own error after repeats, not an ArgumentError" do
       expect(failure { client.payments.list }).to be_a(Malipopay::ApiError)
-      expect(failure { client(retries: 1).payments.collect({ amount: 1 }) }).to be_a(Malipopay::ApiError)
+      expect(failure { client.payments.collect({ amount: 1 }) }).to be_a(Malipopay::ApiError)
     end
 
     %i[never hang_up].each do |answer|

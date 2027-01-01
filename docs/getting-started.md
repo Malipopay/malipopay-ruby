@@ -104,7 +104,7 @@ client = Malipopay::Client.new(
 )
 ```
 
-A payment is sent once. Leave `retries` out on a client that takes payments: see [Configuration](./configuration.md#retries).
+A payment is always sent once: see [Configuration](./configuration.md#retries).
 
 ## Complete Minimal Example
 

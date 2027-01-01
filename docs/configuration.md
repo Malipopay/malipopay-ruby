@@ -24,7 +24,7 @@ client = Malipopay::Client.new(
 | `environment` | `Symbol` | `:production` | `:production` or `:uat` |
 | `base_url` | `String` | `nil` | Custom base URL; overrides `environment` when set |
 | `timeout` | `Integer` | `30` | HTTP request timeout in seconds |
-| `retries` | `Integer` | not set | Automatic repeats. Leave out: payments are sent once. See [Retries](#retries) |
+| `retries` | `Integer` | `2` | How often a read is repeated. Payments are always sent once. See [Retries](#retries) |
 | `webhook_secret` | `String` | `nil` | HMAC-SHA256 secret for webhook signature verification |
 
 ### Environment URLs
@@ -257,22 +257,18 @@ client = Malipopay::Client.new(api_key: key, timeout: 120)
 
 ### Retries
 
-Leave `retries` out unless you have a reason to set it.
+How often a read is repeated by itself. The default is 2, and `0` repeats nothing. Reads are `list`, `get`, `search` and `verify`.
 
-| `retries` | Reads (`list`, `get`, `search`, `verify`) | Payments, payouts, links, `retry_collection`, invoices, SMS and every other change |
-|-----------|-------------------------------------------|------------------------------------------------------------------------------------|
-| left out | repeated up to 2 times | sent once |
-| `0` | sent once | sent once |
-| `n` | repeated up to `n` times | repeated up to `n` times |
+**This never applies to payments.** A payment, a payout, a link, `retry_collection`, an invoice, an SMS and every other call that creates, sends or changes something is sent once, whatever you set.
 
 A repeat happens after a 429, a 5xx (500, 502, 503, 504) or a timeout, with a growing wait in between.
 
-**Do not set `retries` on a client that takes or sends money.** When an answer is lost, the payment may already exist. Each repeat can make another payment and put another prompt on your customer's phone. Your `reference` does not prevent this. What to do instead is in [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
+Do not repeat payment calls in your own code either. When an answer is lost, the payment may already exist. Each repeat can make another payment and put another prompt on your customer's phone. Your `reference` does not prevent this. What to do instead is in [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
 
-If you want more repeats for reads, use a second client for them:
+To repeat reads more often:
 
 ```ruby
-reader = Malipopay::Client.new(api_key: key, retries: 4)
+client = Malipopay::Client.new(api_key: key, retries: 4)
 ```
 
 Before version 1.2.0 the first repeat failed with an `ArgumentError`, so the real error never reached you. On an older version, set `retries: 0`.

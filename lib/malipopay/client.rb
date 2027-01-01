@@ -10,9 +10,9 @@ module Malipopay
     # @param environment [Symbol] :production or :uat (default: :production)
     # @param base_url [String, nil] Override the base URL
     # @param timeout [Integer] Request timeout in seconds (default: 30)
-    # @param retries [Integer, nil] Leave out: reads are repeated twice, and a
-    #   payment or any other change is sent once. Set: applies to every call, so a
-    #   payment whose first answer was lost can be made again.
+    # @param retries [Integer, nil] How often a read is repeated (default: 2).
+    #   For reads only: a payment, and every other call that creates, sends or
+    #   changes something, is sent once whatever you set.
     # @param webhook_secret [String, nil] Secret for verifying webhooks
     def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: nil, webhook_secret: nil)
       raise ArgumentError, "api_key is required" if api_key.nil? || api_key.empty?

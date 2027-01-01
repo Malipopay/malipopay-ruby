@@ -94,7 +94,7 @@ begin
 rescue Malipopay::ConnectionError, Malipopay::ApiError
   # No clear answer. Look before sending again.
   found = client.payments.search(customerReference: reference)
-  # A payment is there: follow its status. Do not collect again.
+  # A payment is there (found['docs'] is not empty): follow its status. Do not collect again.
   # Nothing is there: wait a minute, look once more, then send it again.
 end
 ```
@@ -108,7 +108,7 @@ For a payout, look at its status before you approve or send it again.
 
 ## What the SDK Repeats by Itself
 
-Reads are repeated up to 2 times after a 429, a 5xx or a timeout. Calls that create, send or change something are sent once, unless you set [`retries`](./configuration.md#retries).
+Reads are repeated up to 2 times after a 429, a 5xx or a timeout. Calls that create, send or change something are always sent once. [`retries`](./configuration.md#retries) changes the number for reads only.
 
 These are never repeated, because the same request gives the same error:
 - `AuthenticationError` (fix your API key)

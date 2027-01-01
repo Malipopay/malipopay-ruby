@@ -15,8 +15,8 @@ module Malipopay
 
     DEFAULT_READ_RETRIES = 2
 
-    # @param retries [Integer, nil] what the merchant asked for. nil: reads
-    #   repeat, everything else is sent once.
+    # @param retries [Integer, nil] for reads only (nil: 2). Everything else is
+    #   sent once.
     def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: nil)
       @api_key = api_key
       @base_url = base_url || BASE_URLS.fetch(environment.to_sym) do
@@ -57,7 +57,7 @@ module Malipopay
                      retry_statuses: RETRYABLE_STATUS_CODES,
                      # An empty list sends every decision to retry_if.
                      methods: [],
-                     retry_if: ->(env, _exception) { repeat?(env.method, env.url.path) },
+                     retry_if: ->(env, _exception) { read?(env.method, env.url.path) },
                      retry_block: ->(env:, retry_count:, **) {
                        env.request_headers["X-Retry-Count"] = retry_count.to_s
                      }
@@ -74,19 +74,14 @@ module Malipopay
       end
     end
 
-    # Retries the merchant set apply to every call. Otherwise only reads repeat.
+    # Whether a request only reads, so that sending it again changes nothing.
+    # Only reads are repeated, whatever the merchant set. The HTTP method is not
+    # enough: GET /payment/retry/:reference sends the payer a new prompt.
     #
     # A 429 follows the same rule. Nothing is created when the rate limit
     # answers, but it asks for a 60 second wait, so repeating after a second or
     # two only adds refused requests. On retry_collection it means a prompt is
     # already out.
-    def repeat?(method, path)
-      !@retries.nil? || read?(method, path)
-    end
-
-    # Whether a request only reads, so that sending it again changes nothing.
-    # The HTTP method is not enough: GET /payment/retry/:reference sends the
-    # payer a new prompt.
     def read?(method, path)
       method == :get && !path.include?("/payment/retry/")
     end

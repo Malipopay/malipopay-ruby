@@ -9,6 +9,7 @@
 # Usage:
 #   MALIPOPAY_API_KEY=your_key MALIPOPAY_WEBHOOK_SECRET=your_secret ruby examples/webhook_handler.rb
 
+require "json"
 require "sinatra"
 require "malipopay"
 
@@ -20,51 +21,33 @@ client = Malipopay::Client.new(
 post "/webhooks/malipopay" do
   payload = request.body.read
   signature = request.env["HTTP_X_MALIPOPAY_SIGNATURE"]
-  timestamp = request.env["HTTP_X_MALIPOPAY_TIMESTAMP"]
 
   begin
-    event = client.webhooks.construct_event(payload, signature, timestamp: timestamp)
+    event = client.webhooks.construct_event(payload, signature)
 
     case event["event"]
-    when "payment.completed"
-      handle_payment_completed(event["data"])
+    when "payment.confirmed"
+      # status is PARTIAL when only part of the amount has arrived.
+      puts "Paid: #{event['reference']}, #{event['amount']}, #{event['status']}"
     when "payment.failed"
-      handle_payment_failed(event["data"])
-    when "invoice.paid"
-      handle_invoice_paid(event["data"])
+      puts "Not paid: #{event['reference']}. #{event['message']}"
+    when "payment.refunded"
+      puts "Refunded: #{event['reference']}, #{event['amount']}"
+    when "payout.confirmed"
+      puts "Payout arrived: #{event['reference']}"
+    when "payout.failed"
+      puts "Payout failed: #{event['reference']}. #{event['message']}"
     else
-      puts "Unhandled event type: #{event['event']}"
+      puts "Nothing to do for #{event['event']}"
     end
 
     status 200
-    json({ received: true })
+    { received: true }.to_json
   rescue Malipopay::AuthenticationError => e
     status 401
-    json({ error: e.message })
+    { error: e.message }.to_json
   rescue JSON::ParserError
     status 400
-    json({ error: "Invalid payload" })
+    { error: "Invalid payload" }.to_json
   end
-end
-
-def handle_payment_completed(data)
-  puts "Payment completed!"
-  puts "  Reference: #{data['reference']}"
-  puts "  Amount: #{data['amount']} #{data['currency']}"
-  puts "  Phone: #{data['phone']}"
-  # Update your database, send confirmation, etc.
-end
-
-def handle_payment_failed(data)
-  puts "Payment failed!"
-  puts "  Reference: #{data['reference']}"
-  puts "  Reason: #{data['reason']}"
-  # Handle failure, notify customer, etc.
-end
-
-def handle_invoice_paid(data)
-  puts "Invoice paid!"
-  puts "  Invoice: #{data['invoiceNumber']}"
-  puts "  Amount: #{data['amount']}"
-  # Update invoice status in your system
 end

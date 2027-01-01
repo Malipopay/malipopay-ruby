@@ -18,7 +18,7 @@ module Malipopay
       # @param params [Hash] Query parameters (page, limit, status, etc.)
       # @return [Hash] Paginated list of invoices
       def list(params = {})
-        @http.get("/api/v1/invoice", params: params)
+        @http.get("/api/v1/invoice", params: Filters.paged(params))
       end
 
       # Get an invoice by ID
@@ -32,7 +32,7 @@ module Malipopay
       # @param number [String] Invoice number
       # @return [Hash] Invoice details
       def get_by_number(number)
-        @http.get("/api/v1/invoice", params: { invoiceNumber: number })
+        @http.get("/api/v1/invoice/invoice/#{number}")
       end
 
       # Update an existing invoice

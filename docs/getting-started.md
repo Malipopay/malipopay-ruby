@@ -48,7 +48,7 @@ client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 result = client.payments.collect(
   amount: 50_000,
   currency: 'TZS',
-  phone: '255712345678',
+  phoneNumber: '255712345678',
   provider: 'M-Pesa',
   reference: 'ORDER-2024-001',
   description: 'Payment for office supplies'
@@ -127,7 +127,7 @@ begin
   collection = client.payments.collect(
     amount: 15_000,
     currency: 'TZS',
-    phone: '255754321098',
+    phoneNumber: '255754321098',
     provider: 'Airtel Money',
     reference: reference,
     description: 'Monthly subscription'

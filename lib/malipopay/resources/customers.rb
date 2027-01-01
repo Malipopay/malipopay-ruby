@@ -18,7 +18,7 @@ module Malipopay
       # @param params [Hash] Query parameters (page, limit, etc.)
       # @return [Hash] Paginated list of customers
       def list(params = {})
-        @http.get("/api/v1/customer", params: params)
+        @http.get("/api/v1/customer", params: Filters.paged(Filters.dated(params)))
       end
 
       # Get a customer by ID
@@ -32,21 +32,21 @@ module Malipopay
       # @param number [String] Customer number
       # @return [Hash] Customer details
       def get_by_number(number)
-        @http.get("/api/v1/customer/search", params: { customerNumber: number })
+        @http.get("/api/v1/customer/number/#{number}")
       end
 
       # Get a customer by phone number
       # @param phone [String] Phone number
       # @return [Hash] Customer details
       def get_by_phone(phone)
-        @http.get("/api/v1/customer/search", params: { phone: phone })
+        @http.get("/api/v1/customer/phoneNumber/#{phone}")
       end
 
       # Search customers
       # @param params [Hash] Search parameters
       # @return [Hash] Search results
       def search(params = {})
-        @http.get("/api/v1/customer/search", params: params)
+        @http.get("/api/v1/customer/search", params: Filters.paged(Filters.dated(params)))
       end
 
       # Verify a customer

@@ -11,7 +11,7 @@ client = Malipopay::Client.new(
   api_key: 'your_api_key',
   environment: :production,   # or :uat
   base_url: nil,              # overrides environment if set
-  timeout: 30,                # request timeout in seconds
+  timeout: nil,               # seconds; nil: 30 for a read, 65 for a payment
   webhook_secret: nil         # for webhook signature verification
 )
 ```
@@ -23,7 +23,7 @@ client = Malipopay::Client.new(
 | `api_key` | `String` | *required* | Your Malipopay API key |
 | `environment` | `Symbol` | `:production` | `:production` or `:uat` |
 | `base_url` | `String` | `nil` | Custom base URL; overrides `environment` when set |
-| `timeout` | `Integer` | `30` | HTTP request timeout in seconds |
+| `timeout` | `Integer` | 30 for reads, 65 for the rest | How long to wait for an answer, in seconds |
 | `retries` | `Integer` | `2` | How often a read is repeated. Payments are always sent once. See [Retries](#retries) |
 | `webhook_secret` | `String` | `nil` | HMAC-SHA256 secret for webhook signature verification |
 
@@ -59,7 +59,7 @@ client.payments.collect(provider: :'M-Pesa', ...)
 ### Minimal Setup
 
 ```ruby
-# Production with defaults (30s timeout, payments sent once)
+# Production with defaults (payments wait 65 s and are sent once)
 client = Malipopay::Client.new(api_key: ENV['MALIPOPAY_API_KEY'])
 ```
 
@@ -78,7 +78,7 @@ client = Malipopay::Client.new(
 client = Malipopay::Client.new(
   api_key: ENV['MALIPOPAY_API_KEY'],
   environment: :production,
-  timeout: 90     # some collections take longer than the default 30 seconds
+  timeout: 90     # for every call, reads too
 )
 ```
 
@@ -147,7 +147,7 @@ class PaymentsController < ApplicationController
     result = MALIPOPAY_CLIENT.payments.collect(
       amount: params[:amount].to_i,
       currency: 'TZS',
-      phone: params[:phone],
+      phoneNumber: params[:phone],
       provider: params[:provider],
       reference: "ORD-#{SecureRandom.hex(6).upcase}",
       description: params[:description]
@@ -231,7 +231,7 @@ post '/payments' do
   result = settings.malipopay.payments.collect(
     amount: params[:amount].to_i,
     currency: 'TZS',
-    phone: params[:phone],
+    phoneNumber: params[:phone],
     provider: 'M-Pesa',
     reference: "ORD-#{SecureRandom.hex(6).upcase}",
     description: 'Payment'
@@ -245,15 +245,18 @@ end
 
 ### Timeout
 
-The `timeout` option controls how long the SDK waits for an API response before raising `Malipopay::ConnectionError`:
+How long to wait for an answer, in seconds. After that, the SDK raises `Malipopay::ConnectionError`. Leave it out, and the SDK waits:
+
+- **30 seconds for a read**, such as `list`, `get`, `search` and `verify`.
+- **65 seconds for everything that is sent once**: a payment, a payout, a link, an invoice, an SMS. Our server itself gives up after 60 seconds and says so with a `504`. At 65 you still get that answer.
+
+A value you set applies to every call. Do not go under 65 on the client you use for payments:
 
 ```ruby
-# Short timeout for fast-fail scenarios
-client = Malipopay::Client.new(api_key: key, timeout: 10)
-
-# Longer timeout for slow networks or large batch operations
-client = Malipopay::Client.new(api_key: key, timeout: 120)
+client = Malipopay::Client.new(api_key: key, timeout: 90)
 ```
+
+**A timeout or a `504` on a payment means "not known".** It does not cancel the payment, and the customer may still get the prompt and pay. Read the payment by its reference, and never send it again: see [Error Handling](./error-handling.md#when-a-payment-call-gets-no-clear-answer).
 
 ### Retries
 

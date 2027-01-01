@@ -2,6 +2,7 @@
 
 require_relative "malipopay/version"
 require_relative "malipopay/errors"
+require_relative "malipopay/filters"
 require_relative "malipopay/http_client"
 require_relative "malipopay/client"
 

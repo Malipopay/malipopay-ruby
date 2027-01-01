@@ -15,9 +15,16 @@ module Malipopay
 
     DEFAULT_READ_RETRIES = 2
 
+    DEFAULT_READ_TIMEOUT = 30
+    # The server gives up after 60 seconds and says so with a 504. Waiting a
+    # little longer gets that answer, instead of both sides giving up at once.
+    DEFAULT_SEND_TIMEOUT = 65
+
+    # @param timeout [Integer, nil] seconds, for every call (nil: 30 for a read,
+    #   65 for the rest)
     # @param retries [Integer, nil] for reads only (nil: 2). Everything else is
     #   sent once.
-    def initialize(api_key:, environment: :production, base_url: nil, timeout: 30, retries: nil)
+    def initialize(api_key:, environment: :production, base_url: nil, timeout: nil, retries: nil)
       @api_key = api_key
       @base_url = base_url || BASE_URLS.fetch(environment.to_sym) do
         raise ArgumentError, "Invalid environment: #{environment}. Use :production or :uat"
@@ -67,11 +74,14 @@ module Malipopay
         conn.headers["Accept"] = "application/json"
         conn.headers["User-Agent"] = "malipopay-ruby/#{Malipopay::VERSION}"
 
-        conn.options.timeout = @timeout
         conn.options.open_timeout = 10
 
         conn.adapter Faraday.default_adapter
       end
+    end
+
+    def timeout_for(method, path)
+      @timeout || (read?(method, path) ? DEFAULT_READ_TIMEOUT : DEFAULT_SEND_TIMEOUT)
     end
 
     # Whether a request only reads, so that sending it again changes nothing.
@@ -99,16 +109,10 @@ module Malipopay
     end
 
     def execute(method, path, params: {}, body: {})
-      response = case method
-                 when :get
-                   connection.get(path) { |req| req.params = params unless params.empty? }
-                 when :post
-                   connection.post(path, body)
-                 when :put
-                   connection.put(path, body)
-                 when :delete
-                   connection.delete(path) { |req| req.params = params unless params.empty? }
-                 end
+      response = connection.run_request(method, path, %i[post put].include?(method) ? body : nil, nil) do |req|
+        req.params = params unless params.empty?
+        req.options.timeout = timeout_for(method, path)
+      end
 
       handle_response(response)
     rescue Faraday::ConnectionFailed => e

@@ -6,8 +6,8 @@ The `customers` resource lets you create, retrieve, search, and verify customer 
 
 ```ruby
 customer = client.customers.create(
-  name: 'Juma Bakari',
-  phone: '255712345678',
+  firstname: 'Juma', lastname: 'Bakari',
+  phoneNumber: '255712345678',
   email: 'juma.bakari@example.com',
   address: 'Plot 45, Samora Avenue, Dar es Salaam',
   customer_type: 'individual',
@@ -24,7 +24,7 @@ end
 ```ruby
 business = client.customers.create(
   name: 'Kilimanjaro Trading Co.',
-  phone: '255222123456',
+  phoneNumber: '255222123456',
   email: 'accounts@kilitrade.co.tz',
   address: 'Industrial Area, Arusha',
   customer_type: 'business',
@@ -39,8 +39,8 @@ business = client.customers.create(
 customers = client.customers.list
 
 if customers['success']
-  customers['data'].each do |c|
-    puts "#{c['name']} (#{c['phone']})"
+  customers['data']['docs'].each do |c|
+    puts "#{c['firstname']} #{c['lastname']} (#{c['phoneNumber']})"
   end
 end
 ```
@@ -51,8 +51,8 @@ end
 customer = client.customers.get('cust_abc123')
 
 if customer['success']
-  puts "Name: #{customer['data']['name']}"
-  puts "Phone: #{customer['data']['phone']}"
+  puts "Name: #{customer['data']['firstname']}"
+  puts "Phone: #{customer['data']['phoneNumber']}"
   puts "Email: #{customer['data']['email']}"
 end
 ```
@@ -65,7 +65,7 @@ Look up a customer using their phone number:
 customer = client.customers.get_by_phone('255712345678')
 
 if customer['success']
-  puts "Found: #{customer['data']['name']}"
+  puts "Found: #{customer['data']['firstname']}"
 end
 ```
 
@@ -77,7 +77,7 @@ Look up using the Malipopay-assigned customer number:
 customer = client.customers.get_by_number('CUST-2024-001')
 
 if customer['success']
-  puts "Found: #{customer['data']['name']}"
+  puts "Found: #{customer['data']['firstname']}"
 end
 ```
 
@@ -86,10 +86,10 @@ end
 Search by name, phone, email, or other fields:
 
 ```ruby
-results = client.customers.search
+results = client.customers.search(query: 'Juma')
 
 if results['success']
-  puts "Found #{results['data'].length} customers"
+  puts "Found #{results['data']['docs'].length} customers"
 end
 ```
 
@@ -98,8 +98,8 @@ end
 Customer verification is useful for KYC (Know Your Customer) compliance. This checks the customer's identity against the phone number or ID document registered with their mobile money provider:
 
 ```ruby
-verification = client.customers.verify(
-  phone: '255712345678',
+verification = client.customers.verify_customer(
+  phoneNumber: '255712345678',
   provider: 'M-Pesa'
 )
 

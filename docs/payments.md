@@ -40,7 +40,7 @@ Collect payments from any supported mobile money provider:
 mpesa = client.payments.collect(
   amount: 75_000,
   currency: 'TZS',
-  phone: '255712345678',
+  phoneNumber: '255712345678',
   provider: 'M-Pesa',
   reference: 'INV-2024-0042',
   description: 'Invoice payment - Office furniture'
@@ -50,7 +50,7 @@ mpesa = client.payments.collect(
 airtel = client.payments.collect(
   amount: 25_000,
   currency: 'TZS',
-  phone: '255782345678',
+  phoneNumber: '255782345678',
   provider: 'Airtel Money',
   reference: 'INV-2024-0043',
   description: 'Delivery fee'
@@ -60,7 +60,7 @@ airtel = client.payments.collect(
 halo = client.payments.collect(
   amount: 10_000,
   currency: 'TZS',
-  phone: '255622345678',
+  phoneNumber: '255622345678',
   provider: 'Halopesa',
   reference: 'INV-2024-0044',
   description: 'Service charge'
@@ -70,7 +70,7 @@ halo = client.payments.collect(
 tigo = client.payments.collect(
   amount: 35_000,
   currency: 'TZS',
-  phone: '255652345678',
+  phoneNumber: '255652345678',
   provider: 'Mixx',
   reference: 'INV-2024-0045',
   description: 'Consultation fee'
@@ -80,7 +80,7 @@ tigo = client.payments.collect(
 tpesa = client.payments.collect(
   amount: 20_000,
   currency: 'TZS',
-  phone: '255742345678',
+  phoneNumber: '255742345678',
   provider: 'T-Pesa',
   reference: 'INV-2024-0046',
   description: 'Registration fee'
@@ -115,7 +115,7 @@ Send money to mobile money wallets or bank accounts:
 disbursement = client.payments.disburse(
   amount: 150_000,
   currency: 'TZS',
-  phone: '255712345678',
+  phoneNumber: '255712345678',
   provider: 'M-Pesa',
   reference: 'PAYOUT-2024-001',
   description: 'Salary payment - January 2024'
@@ -153,7 +153,7 @@ After initiating a collection, verify the payment status. In production you shou
 status = client.payments.verify('INV-2024-0042')
 
 if status['success']
-  puts "Payment status: #{status['status']}"
+  puts "Payment status: #{status['data']['status']}"
 end
 ```
 
@@ -168,8 +168,8 @@ def wait_for_payment(client, reference, timeout: 120, interval: 5)
   while Time.now < deadline
     result = client.payments.verify(reference)
 
-    return :paid if %w[SUCCESSFUL PAID].include?(result['status'])
-    return :not_paid if %w[FAILED REJECTED CUSTOMER_REJECTED CANCELLED EXPIRED].include?(result['status'])
+    return :paid if %w[SUCCESSFUL PAID].include?(result.dig('data', 'status'))
+    return :not_paid if %w[FAILED REJECTED CUSTOMER_REJECTED CANCELLED EXPIRED].include?(result.dig('data', 'status'))
 
     sleep interval
   end
@@ -201,7 +201,7 @@ Treat a status you do not know as still open, and do not collect again because o
 Generate a shareable payment link that customers can use to pay via any supported method:
 
 ```ruby
-link = client.payments.pay(
+link = client.payments.create_link(
   amount: 250_000,
   currency: 'TZS',
   reference: 'LINK-2024-001',
@@ -213,7 +213,7 @@ link = client.payments.pay(
   callback_url: 'https://yoursite.co.tz/api/webhooks/malipopay'
 )
 
-puts "Send this link to the customer: #{link['payment_url']}"
+puts "Send this link to the customer: #{link['data']['link']}"
 ```
 
 ## Retry Failed Collections
@@ -236,20 +236,20 @@ end
 payments = client.payments.list
 
 if payments['success']
-  puts "Total payments: #{payments['data'].length}"
+  puts "Total payments: #{payments['data']['totalDocs']}"
 end
 ```
 
 ### Search Payments
 
 ```ruby
-results = client.payments.search
+results = client.payments.search(customerReference: 'ORD-2024-200', dateFrom: '2024-01-01', dateTo: '2024-01-31')
 ```
 
 ### Get Payment by Reference
 
 ```ruby
-payment = client.payments.get_by_reference('INV-2024-0042')
+payment = client.payments.get('INV-2024-0042')
 
 if payment['success']
   puts "Amount: #{payment['data']['amount']}"
@@ -267,7 +267,7 @@ begin
   result = client.payments.collect(
     amount: 50_000,
     currency: 'TZS',
-    phone: '255712345678',
+    phoneNumber: '255712345678',
     provider: 'M-Pesa',
     reference: 'ORDER-001',
     description: 'Test payment'

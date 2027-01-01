@@ -17,7 +17,7 @@ client = Malipopay::Client.new(
 begin
   result = client.payments.collect(
     amount: 10_000,
-    phone: "255712345678",
+    phoneNumber: "255712345678",
     provider: "Vodacom",
     reference: "ORDER-#{Time.now.to_i}",
     description: "Payment for Order #1234",

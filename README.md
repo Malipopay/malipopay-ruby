@@ -40,7 +40,7 @@ client = Malipopay::Client.new(
 | `api_key`        | *required*    | Your Malipopay API token             |
 | `environment`    | `:production` | `:production` or `:uat`              |
 | `base_url`       | `nil`         | Override the base URL                |
-| `timeout`        | `30`          | Request timeout in seconds           |
+| `timeout`        | 30 for reads, 65 for payments | How long to wait for an answer, in seconds |
 | `retries`        | `2`           | How often a read is repeated (default 2). A payment is always sent once |
 | `webhook_secret` | `nil`         | Secret for verifying webhook events  |
 
@@ -52,7 +52,7 @@ client = Malipopay::Client.new(
 # Collect mobile money
 result = client.payments.collect(
   amount: 10_000,
-  phone: "255712345678",
+  phoneNumber: "255712345678",
   provider: "Vodacom",
   reference: "ORDER-001",
   currency: "TZS"
@@ -61,7 +61,7 @@ result = client.payments.collect(
 # Disburse (send money)
 client.payments.disburse(
   amount: 5_000,
-  phone: "255712345678",
+  phoneNumber: "255712345678",
   provider: "M-Pesa",
   reference: "PAY-001"
 )
@@ -85,7 +85,7 @@ client.payments.retry_collection("PAY-REF-123")
 link = client.payments.create_link(amount: 50_000, description: "Product purchase")
 
 # Instant payment
-client.payments.pay_now(amount: 10_000, phone: "255712345678")
+client.payments.pay_now(amount: 10_000, phoneNumber: "255712345678")
 ```
 
 ### Customers
@@ -93,8 +93,8 @@ client.payments.pay_now(amount: 10_000, phone: "255712345678")
 ```ruby
 # Create a customer
 customer = client.customers.create(
-  name: "John Doe",
-  phone: "255712345678",
+  firstname: "John", lastname: "Doe",
+  phoneNumber: "255712345678",
   email: "john@example.com"
 )
 
@@ -111,7 +111,7 @@ results = client.customers.search(query: "John")
 customer = client.customers.get_by_phone("255712345678")
 
 # Verify customer
-client.customers.verify_customer(phone: "255712345678")
+client.customers.verify_customer(phoneNumber: "255712345678")
 ```
 
 ### Invoices
@@ -164,17 +164,17 @@ client.products.update("product_id", price: 89_000)
 
 ```ruby
 # List transactions
-transactions = client.transactions.list(page: 1, limit: 50)
+transactions = client.transactions.list
 
 # Get by ID
 txn = client.transactions.get("txn_id")
 
-# Search
-results = client.transactions.search(dateFrom: "2026-01-01", dateTo: "2026-03-31")
+# Search by text
+results = client.transactions.search(query: "ML00001")
 
-# Paginate through all transactions
-client.transactions.paginate(limit: 100).each do |page|
-  page["data"].each { |txn| process(txn) }
+# Walk through the transactions of a period
+client.transactions.paginate(limit: 100, dateFrom: "2026-01-01", dateTo: "2026-03-31").each do |page|
+  page["data"]["docs"].each { |txn| process(txn) }
 end
 ```
 
@@ -182,10 +182,10 @@ end
 
 ```ruby
 # Get account transactions
-txns = client.account.transactions(dateFrom: "2026-01-01")
+txns = client.account.transactions
 
 # Reconciliation
-recon = client.account.reconciliation(dateFrom: "2026-01-01", dateTo: "2026-03-31")
+recon = client.account.reconciliation
 
 # Financial reports
 client.account.financial_position
@@ -194,31 +194,31 @@ client.account.general_ledger
 client.account.trial_balance
 ```
 
+The account calls take no filters: they return the whole report. `account.search_transactions` does not search yet: use `transactions.search`.
+
 ### SMS
 
 ```ruby
 # Send a single SMS
 client.sms.send_sms(
-  to: "255712345678",
-  message: "Your payment of TZS 10,000 has been received.",
-  senderId: "Malipopay"
+  sender: "Malipopay",
+  phoneNumber: "255712345678",
+  message: "Your payment of TZS 10,000 has been received."
 )
 
-# Send bulk SMS
+# Send one message to many people
 client.sms.send_bulk(
-  messages: [
-    { to: "255712345678", message: "Hello John!" },
-    { to: "255798765432", message: "Hello Jane!" }
-  ],
-  senderId: "Malipopay"
+  sender: "Malipopay",
+  phoneNumber: ["255712345678", "255798765432"],
+  message: "Our office is closed on Monday."
 )
 
-# Schedule SMS
+# Schedule an SMS
 client.sms.schedule(
-  to: "255712345678",
+  sender: "Malipopay",
+  phoneNumber: ["255712345678"],
   message: "Reminder: Your invoice is due tomorrow.",
-  senderId: "Malipopay",
-  scheduledAt: "2026-04-15T09:00:00Z"
+  date: "2026-04-15T09:00:00Z"
 )
 ```
 
@@ -243,15 +243,14 @@ client = Malipopay::Client.new(
 # In your webhook endpoint (e.g., Sinatra, Rails controller)
 payload = request.body.read
 signature = request.headers["X-Malipopay-Signature"]
-timestamp = request.headers["X-Malipopay-Timestamp"]
 
-event = client.webhooks.construct_event(payload, signature, timestamp: timestamp)
+event = client.webhooks.construct_event(payload, signature)
 
 case event["event"]
-when "payment.completed"
-  # Handle successful payment
+when "payment.confirmed"
+  puts "Paid: #{event["reference"]}, #{event["amount"]}, #{event["status"]}"
 when "payment.failed"
-  # Handle failed payment
+  puts "Not paid: #{event["reference"]}. #{event["message"]}"
 end
 ```
 
@@ -259,7 +258,7 @@ end
 
 ```ruby
 begin
-  client.payments.collect(amount: 10_000, phone: "255712345678")
+  client.payments.collect(amount: 10_000, phoneNumber: "255712345678")
 rescue Malipopay::AuthenticationError => e
   # Invalid API key (401)
 rescue Malipopay::PermissionError => e

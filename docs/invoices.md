@@ -158,7 +158,7 @@ invoice = client.invoices.create(
 collection = client.payments.collect(
   amount: 1_200_000,
   currency: 'TZS',
-  phone: '255712345678',
+  phoneNumber: '255712345678',
   provider: 'M-Pesa',
   reference: 'inv_xyz789',
   description: 'Invoice #INV-2024-0042 payment'

@@ -8,8 +8,8 @@ module Malipopay
       end
 
       # List all transactions
-      # @param params [Hash] Query parameters (page, limit, type, status, etc.)
-      # @return [Hash] Paginated list of transactions
+      # @param params [Hash] The server reads no filters here: use paginate
+      # @return [Hash] All transactions
       def list(params = {})
         @http.get("/api/v1/transactions", params: params)
       end
@@ -22,36 +22,34 @@ module Malipopay
       end
 
       # Search transactions
-      # @param params [Hash] Search parameters (query, dateFrom, dateTo, etc.)
+      # @param params [Hash] A text search: query, page and limit. To filter
+      #   by date or type, use paginate
       # @return [Hash] Search results
       def search(params = {})
-        @http.get("/api/v1/transactions/search", params: params)
+        @http.get("/api/v1/transactions/search", params: Filters.paged(params))
       end
 
-      # Paginate through transactions
-      # @param params [Hash] Pagination parameters (page, limit)
-      # @yield [Hash] Each page of transactions
+      # Walk through the transactions, a page at a time
+      # @param params [Hash] limit, and the filters dateFrom, dateTo, type, search, accountId and more
+      # @yield [Hash] Each page. The rows are in ["data"]["docs"]
       # @return [Enumerator] If no block given
       def paginate(params = {})
         return enum_for(:paginate, params) unless block_given?
 
-        page = params.fetch(:page, 1)
-        loop do
-          result = list(params.merge(page: page))
+        params = Filters.dated(params)
+        (params["page"] || 1).to_i.step do |page|
+          result = @http.get("/api/v1/transactions/pagination", params: params.merge("page" => page))
+          break if result.dig("data", "docs").to_a.empty?
+
           yield result
-
-          records = result["data"] || result["records"] || []
-          break if records.empty?
-
-          page += 1
         end
       end
 
       # Get tariff information
-      # @param params [Hash] Query parameters
+      # @param params [Hash] amount, provider, category (C2B or B2C) and network (on or off)
       # @return [Hash] Tariff details
       def tariffs(params = {})
-        @http.get("/api/v1/transactions", params: params.merge(type: "tariff"))
+        @http.get("/api/v1/transactions/tariffs", params: params)
       end
     end
   end

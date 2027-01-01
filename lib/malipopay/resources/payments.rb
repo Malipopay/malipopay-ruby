@@ -53,14 +53,14 @@ module Malipopay
       # @param params [Hash] Query parameters (page, limit, etc.)
       # @return [Hash] Paginated list of payments
       def list(params = {})
-        @http.get("/api/v1/payment", params: params)
+        @http.get("/api/v1/payment", params: Filters.paged(Filters.dated(params)))
       end
 
       # Search payments
       # @param params [Hash] Search parameters
       # @return [Hash] Search results
       def search(params = {})
-        @http.get("/api/v1/payment/search", params: params)
+        @http.get("/api/v1/payment/search", params: Filters.paged(Filters.dated(params)))
       end
 
       # Approve a pending payment

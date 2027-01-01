@@ -16,8 +16,8 @@ client = Malipopay::Client.new(
 begin
   # Create a customer first
   customer = client.customers.create(
-    name: "John Doe",
-    phone: "255712345678",
+    firstname: "John", lastname: "Doe",
+    phoneNumber: "255712345678",
     email: "john@example.com"
   )
   puts "Customer created: #{customer['id']}"

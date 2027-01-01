@@ -81,39 +81,77 @@ RSpec.describe "webhook messages" do
 
   it("finds the examples") { expect(examples.size).to eq(4) }
 
+  # The check the guide prints once and its examples use.
+  check = File.read(File.join(root, "docs/webhooks.md")).scan(/```ruby\n(.*?)```/m).flatten
+              .find { |code| code.start_with?("def paid_in_full?(") }.to_s
+  acting = examples.select { |_file, code| code.include?("payment.confirmed") }
+
+  it "finds the examples that act on a payment" do
+    expect(acting.size).to eq(4)
+    expect(check).not_to be_empty
+  end
+
+  # The answer an example gives to one message, and what it printed.
+  define_method(:run) do |code, body, signature = header(body)|
+    stub_const("ENV", ENV.to_h.merge("MALIPOPAY_API_KEY" => "k", "MALIPOPAY_WEBHOOK_SECRET" => secret))
+    said = StringIO.new
+    $stdout = said
+    app = (code.include?("ApplicationController") ? rails : sinatra).new(body, signature)
+    # The merchant's own records.
+    app.define_singleton_method(:order_total) { |reference| { "ORDER-1001" => 45_000 }[reference] }
+    if app.is_a?(rails)
+      order = Struct.new(:total) do
+        def mark_as_paid!(**) = nil
+        def mark_as_failed!(**) = nil
+        def mark_as_refunded!(**) = nil
+      end
+      stub_const("ApplicationController", rails)
+      stub_const("Rails", Struct.new(:logger).new(Logger.new(said)))
+      stub_const("Order", Class.new { define_singleton_method(:find_by) { |reference:| order.new(45_000) if reference == "ORDER-1001" } })
+      stub_const("Webhooks", Module.new)
+      eval(code) # rubocop:disable Security/Eval
+      app = Webhooks::MalipopayController.new(body, signature)
+      app.create
+    else
+      app.instance_eval(check)
+      begin
+        catch(:halt) { app.instance_eval(code.gsub(/^([A-Z_]+) = /) { "#{Regexp.last_match(1).downcase} = " }.gsub("(WEBHOOK_SECRET)", "(webhook_secret)")) }
+      rescue Malipopay::AuthenticationError # the README's first example has no rescue
+        app.status(401)
+      end
+    end
+    [app.answer, said.string]
+  ensure
+    $stdout = STDOUT
+  end
+
   examples.each_with_index do |(file, code), index|
     it "the guides' example #{index + 1} runs on a real message (#{file})" do
-      stub_const("ENV", ENV.to_h.merge("MALIPOPAY_API_KEY" => "k", "MALIPOPAY_WEBHOOK_SECRET" => secret))
-
-      run = lambda do |body, signature|
-        said = StringIO.new
-        $stdout = said
-        app = (code.include?("ApplicationController") ? rails : sinatra).new(body, signature)
-        if app.is_a?(rails)
-          stub_const("ApplicationController", rails)
-          stub_const("Rails", Struct.new(:logger).new(Logger.new(said)))
-          stub_const("Order", Class.new { def self.find_by(*) = nil })
-          stub_const("Webhooks", Module.new)
-          eval(code) # rubocop:disable Security/Eval
-          app = Webhooks::MalipopayController.new(body, signature)
-          app.create
-        else
-          begin
-            catch(:halt) { app.instance_eval(code.gsub(/^([A-Z_]+) = /) { "#{Regexp.last_match(1).downcase} = " }.gsub("(WEBHOOK_SECRET)", "(webhook_secret)")) }
-          rescue Malipopay::AuthenticationError # the README's first example has no rescue
-            app.status(401)
-          end
-        end
-        [app.answer, said.string]
-      ensure
-        $stdout = STDOUT
-      end
-
       bodies.each do |body|
-        expect(run.(body, header(body)).first).to eq(200)
-        expect(run.(body.sub('"amount":', '"amount":1'), header(body)).first).to eq(401)
+        expect(run(code, body).first).to eq(200)
+        expect(run(code, body.sub('"amount":', '"amount":1'), header(body)).first).to eq(401)
       end
-      expect(run.(bodies.first, header(bodies.first)).last).to include("ML00001")
+      expect(run(code, bodies.first).last).to include("ML00001")
+    end
+  end
+
+  acting.each_with_index do |(file, code), index|
+    it "example #{index + 1} takes a whole payment as paid (#{file})" do
+      [{}, { status: "PAID" }, { amount: 50_000 }].each do |fields|
+        said = run(code, JSON.parse(bodies.first).merge(fields.transform_keys(&:to_s)).to_json).last
+        expect(said).to include("Paid in full: ML00001")
+        expect(said).not_to include("Not paid in full")
+      end
+    end
+
+    it "example #{index + 1} does not take anything less as paid (#{file})" do
+      [{ status: "PARTIAL", amount: 20_000 }, { status: "PARTIAL" }, { amount: 44_999 },
+       { customerReference: nil }, { customerReference: "ORDER-9999" }].each do |fields|
+        status, said = run(code, JSON.parse(bodies.first).merge(fields.transform_keys(&:to_s)).to_json)
+        expect(status).to eq(200)
+        expect(said).to include("Not paid in full: ML00001")
+        expect(said).not_to include("Paid in full")
+      end
     end
   end
 end

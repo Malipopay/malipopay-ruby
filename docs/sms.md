@@ -111,7 +111,8 @@ post '/webhooks/malipopay' do
   event = verifier.construct_event(payload, signature)
 
   phone = event.dig('customer', 'phoneNumber')
-  if event['event'] == 'payment.confirmed' && phone
+  # paid_in_full? is in the Webhooks guide: this event also comes for a part payment.
+  if event['event'] == 'payment.confirmed' && phone && paid_in_full?(event)
     client.sms.send_sms(
       sender: 'ACME',
       phoneNumber: phone,

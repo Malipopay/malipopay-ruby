@@ -18,6 +18,14 @@ client = Malipopay::Client.new(
   webhook_secret: ENV.fetch("MALIPOPAY_WEBHOOK_SECRET")
 )
 
+# True when the whole order is paid. The list stands in for your own records:
+# what each order costs.
+def paid_in_full?(event)
+  total = { "ORDER-1001" => 45_000 }[event["customerReference"]]
+  paid = %w[SUCCESSFUL PAID].include?(event["status"])
+  paid && !total.nil? && event["amount"] >= total
+end
+
 post "/webhooks/malipopay" do
   payload = request.body.read
   signature = request.env["HTTP_X_MALIPOPAY_SIGNATURE"]
@@ -27,8 +35,12 @@ post "/webhooks/malipopay" do
 
     case event["event"]
     when "payment.confirmed"
-      # status is PARTIAL when only part of the amount has arrived.
-      puts "Paid: #{event['reference']}, #{event['amount']}, #{event['status']}"
+      # Also comes when only part of the amount has arrived.
+      if paid_in_full?(event)
+        puts "Paid in full: #{event['reference']}, #{event['amount']}"
+      else
+        puts "Not paid in full: #{event['reference']}, #{event['amount']}, #{event['status']}"
+      end
     when "payment.failed"
       puts "Not paid: #{event['reference']}. #{event['message']}"
     when "payment.refunded"

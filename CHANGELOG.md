@@ -26,6 +26,8 @@
 
 ### Guides
 
+- **Check the status and the amount before you hand over anything.** `payment.confirmed` also comes when only part of the amount has arrived. Every example now does both checks, and compares with the price in your own records. Look for this in your code.
+- The webhook guide says which header carries which signature while you change the webhook secret.
 - **The payment statuses are the real ones.** A paid payment is `SUCCESSFUL` or `PAID`. The guides said `completed`, which no payment ever has, so a check for it never saw a paid payment. The status is in `result["data"]["status"]`.
 - The payer's number is `phoneNumber`. The guides said `phone`, which the server does not read. The SMS examples now use the fields the server reads too: `sender`, `phoneNumber`, `message` and `date`.
 - Calls that the SDK does not have are gone from the guides.

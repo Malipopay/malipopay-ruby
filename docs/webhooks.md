@@ -71,13 +71,25 @@ All fields are at the top level. There is no `data` field.
 | `reference` | Malipopay's reference for the payment |
 | `customerReference` | Your own reference, when you sent one |
 | `status` | The payment's status |
-| `amount` | What was paid, sent or refunded. `0` when nothing was paid |
+| `amount` | What has been paid so far, or what was sent or refunded. `0` when nothing was paid |
 | `type` | The kind of payment, such as `CHARGE` (money in) or `PAYOUT` (money out). It is not the event |
 | `message` | One sentence you can show to a person |
 | `code` | The outcome as a number, the same for every network. `91051` means that the customer cancelled |
 | `channel`, `collections` | Money in only: how it was paid |
 
-Before you hand over goods, compare `amount` with what the order costs. A `PARTIAL` payment also sends `payment.confirmed`.
+### Is the order paid in full?
+
+`payment.confirmed` also comes when only part of the amount has arrived. So check two things before you hand over anything: `status` is `SUCCESSFUL` or `PAID`, and `amount` is at least what the order costs.
+
+```ruby
+def paid_in_full?(event)
+  total = order_total(event['customerReference']) # from your own records
+  paid = %w[SUCCESSFUL PAID].include?(event['status'])
+  paid && !total.nil? && event['amount'] >= total
+end
+```
+
+`order_total` is your own function: what the order costs in your own records. Do not take the price from the message. `amount` is everything that has come in through Malipopay so far, not only the last part. If you also took cash for the order, it is not in `amount`: look at that order yourself.
 
 ### If you used version 1.1.0 or older
 
@@ -108,9 +120,13 @@ post '/webhooks/malipopay' do
 
     case event['event']
     when 'payment.confirmed'
-      # status is PARTIAL when only part of the amount has arrived.
-      puts "Paid: #{event['reference']}, TZS #{event['amount']}, #{event['status']}"
-      # Update your order in the database. Your own reference is in event['customerReference'].
+      # Also comes for a part payment. paid_in_full? is further up in this guide.
+      if paid_in_full?(event)
+        puts "Paid in full: #{event['reference']}, #{event['amount']}"
+        # Update your order in the database. Your own reference is in event['customerReference'].
+      else
+        puts "Not paid in full: #{event['reference']}, #{event['amount']}, #{event['status']}"
+      end
 
     when 'payment.failed'
       puts "Not paid: #{event['reference']}. #{event['message']}"
@@ -184,9 +200,16 @@ module Webhooks
     end
 
     def handle_payment_confirmed(event)
-      return if event['status'] == 'PARTIAL' # the rest is still to come
+      order = find_order(event)
+      paid = %w[SUCCESSFUL PAID].include?(event['status'])
 
-      find_order(event)&.mark_as_paid!(amount: event['amount'], transaction_id: event['transactionId'])
+      # This event also comes when only part of the amount has arrived.
+      if paid && order && event['amount'] >= order.total
+        order.mark_as_paid!(amount: event['amount'], transaction_id: event['transactionId'])
+        Rails.logger.info("Paid in full: #{event['reference']}")
+      else
+        Rails.logger.warn("Not paid in full: #{event['reference']}, #{event['amount']}, #{event['status']}")
+      end
     end
 
     # The reference you sent with the payment comes back as customerReference.
@@ -234,6 +257,19 @@ def verify_manually(payload, signature, secret)
 end
 ```
 
+**Use the body exactly as it arrived.** The signature is over those bytes. A body that was read into an object and written out again can differ in a space or in the order of the fields, and is then refused.
+
+### When you change the webhook secret
+
+If the old and the new secret work side by side for a time, every message carries two signatures:
+
+| Header | Made with |
+| --- | --- |
+| `X-Malipopay-Signature` | the old secret |
+| `X-Malipopay-Signature-New` | the new secret |
+
+After that time there is only `X-Malipopay-Signature`, made with the new secret. The SDK checks the one header you hand it. To change over without losing a message, check `X-Malipopay-Signature` with the secret you have now. If it does not fit and the second header is there, check that one with the same secret. Refuse the message when neither fits.
+
 ## Best Practices
 
 1. **Always verify signatures.** Never process a webhook without checking the signature. This prevents spoofed requests.
@@ -253,7 +289,7 @@ end
 ```ruby
 def handle_payment_confirmed(event)
   PaymentConfirmedJob.perform_later(event.to_json)
-  # Return 200 immediately -- the job processes the event
+  # Return 200 immediately -- the job checks the status and the amount, and then acts
 end
 ```
 

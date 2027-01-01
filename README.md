@@ -248,7 +248,13 @@ event = client.webhooks.construct_event(payload, signature)
 
 case event["event"]
 when "payment.confirmed"
-  puts "Paid: #{event["reference"]}, #{event["amount"]}, #{event["status"]}"
+  # Also comes for a part payment. order_total is yours: what the order costs in your own records.
+  total = order_total(event["customerReference"])
+  if %w[SUCCESSFUL PAID].include?(event["status"]) && total && event["amount"] >= total
+    puts "Paid in full: #{event["reference"]}, #{event["amount"]}"
+  else
+    puts "Not paid in full: #{event["reference"]}, #{event["amount"]}, #{event["status"]}"
+  end
 when "payment.failed"
   puts "Not paid: #{event["reference"]}. #{event["message"]}"
 end
